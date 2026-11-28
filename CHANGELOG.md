@@ -2,6 +2,10 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#01 -- Built with the newest redactor_common (code review card 153)
+
+- Built with redactor_common 2026-11-28-01 (was 2026-11-08-02): the fixes from the redactor_common review of 27 November and every tag since 8 November. No change you can see in Accipio; all 735 tests pass with it.
+
 ## 2026-11-18#01 -- Settings in pages, tidier menus, and a list you can read at a glance
 
 These are the fixes from the review of the menus and the UX of 2026-11-17 (your answers 111B, 112B, 113A, 114A, 115B and cards 1 to 22).
