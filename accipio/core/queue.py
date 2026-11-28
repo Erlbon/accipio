@@ -235,7 +235,7 @@ class Queue:
         """A magnet link never reaches an engine (aria2 would download the torrent itself): the torrent program gets
         it, with the folder the rules chose. The row is done as soon as it is passed on; no file of its own."""
         row = self.store.get(row_id)
-        name = torrents.magnet_name(row.url)
+        name = rules.safe_part(torrents.magnet_name(row.url), "torrent")   # card 121: never a path out of its folder
         placement = self._place_magnet(row.url, row.page_url, row.added_at, local_only=True)
         target = os.path.normpath(folder) if folder else placement.folder
         try:
@@ -314,7 +314,7 @@ class Queue:
         if torrents.is_magnet(row.url):
             placement = self._place_magnet(row.url, row.page_url, row.added_at, local_only=local)
             if placement.remote is not None:               # the other Accipio's torrent setting handles it
-                self._hand_over(row_id, placement, torrents.magnet_name(row.url))
+                self._hand_over(row_id, placement, rules.safe_part(torrents.magnet_name(row.url), "torrent"))
                 return
             self._pass_magnet(row_id, folder)
             return
@@ -385,7 +385,8 @@ class Queue:
             row = self.store.get(row_id)
             if not row.video.get("whole_list"):
                 self.store.update(row_id, state=PAUSED, source="video",
-                                  video={"ask": self._list_question("list", row.url, found)})
+                                  video={"ask": self._list_question("list", row.url, found)},
+                                  **({"folder": os.path.normpath(folder)} if folder else {}))   # card 122: kept for the yes
                 return
             listed = {"playlist": found.playlist} if found.playlist else {}
             ids = [row_id] + [self.store.add(link, page_url=row.page_url, headers=row.headers, state=PROBING,
@@ -929,11 +930,38 @@ class Queue:
         self.store.delete(row_id)
 
     def _drop_partial(self, row: Row) -> None:
-        """Delete a half-finished file, but only when aria2's control file beside it proves it is ours."""
+        """Delete a half-finished file, but only when aria2's control file beside it proves it is ours. For a video,
+        yt-dlp's parts under the row's name (card 127)."""
+        if row.source == "video":
+            self._drop_video_parts(row)
+            return
         if row.folder and row.path and os.path.isfile(row.path + ".aria2"):       # no folder: nothing was ever here
             for leftover in (row.path, row.path + ".aria2"):
                 if os.path.isfile(leftover):
                     os.remove(leftover)
+
+    @staticmethod
+    def _drop_video_parts(row: Row) -> None:
+        """What yt-dlp leaves of an unfinished video "Title.mp4" (card 127): Title.mp4.part (and its -Frag pieces),
+        .ytdl, a stream already finished before the merge (Title.f137.mp4, Title.f137.mp4.part) and the merge's
+        Title.temp.mp4. After a restart the engine no longer knows these names, so they are found by pattern. The
+        row's own name (a finished file) is never touched."""
+        if not row.folder or not row.filename:
+            return
+        stem = os.path.splitext(row.filename)[0]
+        stream = r"f(?:\d[\w-]*|(?:hls|dash|http)-[\w-]+)"            # yt-dlp's format ids: f137, f251-drc, fhls-720
+        parts = re.compile(re.escape(stem) + r"(?:\." + stream + r")?\.\w+(?:\.part(?:-Frag\d+(?:\.part)?)?|\.ytdl)"
+                           + "|" + re.escape(stem) + r"\.(?:" + stream + r"|temp)\.\w+", re.IGNORECASE)
+        try:
+            names = os.listdir(row.folder)
+        except OSError:
+            return
+        for name in names:
+            if parts.fullmatch(name) and name.lower() != row.filename.lower():
+                try:
+                    os.remove(os.path.join(row.folder, name))
+                except OSError as error:
+                    debug_log.note("video part not removed", row=row.id, name=name, error=str(error))
 
     # ---- another Accipio: this one sends (2026-11-17; the messages are handover.Sender's business) --------------
 

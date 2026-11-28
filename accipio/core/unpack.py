@@ -136,10 +136,15 @@ def plan_folder(entries: List[Entry], folder: str, archive_name: str, *, exists:
     """Everything into ``folder\\<archive name>\\``, keeping the folders inside; a new name if that folder exists."""
     base = _free_folder(os.path.normpath(folder), _stem(archive_name), exists)
     skip = _common_top(entries)
-    moves = []
+    moves, taken = [], set()
     for e in entries:
         parts = _parts(e.name)[skip:] or ["file"]
-        moves.append(Move(e.name, os.path.join(base, *parts)))
+        folder = os.path.join(base, *parts[:-1])
+        # card 129: README.txt and readme.txt (a zip made on Linux or a Mac) are one file on Windows
+        name = rules.free_name(folder, parts[-1], lambda p: exists(p) or p.lower() in taken)
+        target = os.path.join(folder, name)
+        taken.add(target.lower())
+        moves.append(Move(e.name, target))
     return moves
 
 
@@ -168,9 +173,16 @@ def plan_sort(entries: List[Entry], place: Callable[[str], Optional[Tuple[str, s
 
 def _copy_member(source, target: str) -> None:
     temporary = target + ".accipio-part"
-    with open(temporary, "wb") as out:
-        shutil.copyfileobj(source, out, 1024 * 1024)
-    os.replace(temporary, target)
+    try:
+        with open(temporary, "wb") as out:
+            shutil.copyfileobj(source, out, 1024 * 1024)
+        os.replace(temporary, target)
+    except BaseException:                             # card 128: a bad CRC or a full disk leaves nothing behind
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
 
 
 def _make_folders(folder: str, done: Done) -> None:

@@ -16,6 +16,7 @@ import functools
 import json
 import os
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field, fields
 from typing import Callable, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlsplit
@@ -392,14 +393,32 @@ _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
+MAX_NAME = 200                   # characters in one name (the cut that was always there)
+MAX_NAME_BYTES = 250             # bytes in UTF-8, under the 255 of Linux and macOS
+
+
 def safe_part(text: str, fallback: str = "unknown") -> str:
-    """One folder or file name that is legal on Windows, Linux and macOS and cannot climb out of its folder."""
+    """One folder or file name that is legal on Windows, Linux and macOS and cannot climb out of its folder.
+
+    Code review card 124: Unicode format characters go (U+202E before "gpj.exe" made it show as "exe.jpg"); a long name
+    is cut in its stem so the extension stays, then trimmed of dots and spaces again, and kept within 255 bytes
+    (the limit on Linux and macOS)."""
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = _BAD_CHARS.sub("_", text).strip().rstrip(". ")
     if not text or set(text) <= {"."}:
         return fallback
     if text.split(".")[0].lower() in _RESERVED:
         text = "_" + text
-    return text[:200]
+    if len(text) <= MAX_NAME and len(text.encode("utf-8")) <= MAX_NAME_BYTES:
+        return text
+    stem, ext = split_name(text)
+    suffix = text[len(stem):] if ext and len(text) - len(stem) <= 20 else ""
+    stem = text[:len(text) - len(suffix)] if suffix else text
+    stem = stem[:MAX_NAME - len(suffix)]
+    while stem and len((stem + suffix).encode("utf-8")) > MAX_NAME_BYTES:
+        stem = stem[:-1]
+    stem = stem.rstrip(". ")
+    return (stem or fallback) + suffix
 
 
 def token_values(d: Download, when: datetime.datetime) -> Dict[str, str]:
