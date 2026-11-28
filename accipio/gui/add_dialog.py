@@ -178,13 +178,25 @@ class AddDialog(QDialog):
                     entry = Entry(url)
                     entry.future = self.submit(self.preview_fn, url)
                     self.entries[url] = entry
+        wanted = {url for group in self.groups for url in group.urls}
+        for url in [u for u in self.entries if u not in wanted]:      # card 145: a link taken out is not checked
+            self._cancel(self.entries.pop(url))
         self._refresh_table()
+
+    @staticmethod
+    def _cancel(entry: Entry) -> None:
+        if entry.future is not None:
+            entry.future.cancel()                 # a check already running finishes; the waiting ones never start
+            entry.future = None
 
     def collect(self) -> None:
         """Pick up finished checks (the poll timer; tests call it directly)."""
         changed = False
         for entry in self.entries.values():
             if entry.future is not None and entry.future.done():
+                if entry.future.cancelled():
+                    entry.future = None
+                    continue
                 error = entry.future.exception()
                 if error is None:
                     entry.preview = entry.future.result()
@@ -385,4 +397,6 @@ class AddDialog(QDialog):
     def done(self, result: int) -> None:
         self._poll.stop()
         self._debounce.stop()
+        for entry in self.entries.values():                         # card 145: Cancel (or Add) ends the checks
+            self._cancel(entry)
         super().done(result)

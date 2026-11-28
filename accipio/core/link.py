@@ -15,8 +15,9 @@ a listener learns nothing, and the keys of one connection do not open another.
 **Pairing.** The collector shows a twelve-character code for a few minutes (``Node.begin_pairing``). The sender connects with
 a key made from that code by a slow, memory-hard function (scrypt, salted with a random value the collector sends
 as the TLS identity hint). Inside that first connection each side gives half of a long random key; from then on
-only the long key is used. A code works once, runs out after ``PAIRING_SECONDS`` and is dropped after
-``PAIRING_TRIES`` connections, right or wrong.
+only the long key is used. A code works once and runs out after ``PAIRING_SECONDS``; one address gets
+``PAIRING_TRIES`` connections at it, right or wrong (per address since code review card 147: before, any three
+connections on the network used the code up for the real sender too).
 
 **Keys.** A paired Accipio's long key is kept in the system keyring (``SystemKeys``, through redactor_common's
 secret store, never its unencrypted file). ``link.json`` in the config folder holds only what is not secret:
@@ -39,7 +40,7 @@ import struct
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from accipio.core.settings import write_atomically
@@ -151,7 +152,8 @@ class _Pairing:
     salt: bytes
     key: bytes
     until: float
-    tries: int = 0
+    tries: int = 0                                         # all addresses together (for the record)
+    tries_by: Dict[str, int] = field(default_factory=dict)  # card 147: PAIRING_TRIES per address
 
 
 def tidy_code(text: str) -> str:
@@ -291,18 +293,24 @@ class Node:
     def _live_pairing(self) -> Optional[_Pairing]:
         with self._lock:
             pairing = self._pairing
-            if pairing is not None and (self.clock() >= pairing.until or pairing.tries >= PAIRING_TRIES):
+            if pairing is not None and self.clock() >= pairing.until:
                 self._pairing = pairing = None
             return pairing
 
-    def _try_pairing(self) -> Optional[_Pairing]:
-        """Called when a connection asks for the pairing key: every such connection uses up one try, before
-        anyone knows whether its code is right, so many guesses at once count like many in a row."""
+    def _try_pairing(self, address: str = "") -> Optional[_Pairing]:
+        """Called when a connection asks for the pairing key: every such connection uses up one of its address's
+        tries, before anyone knows whether its code is right, so many guesses at once count like many in a row.
+        Per address (code review card 147): before, any three connections on the network used up the code for
+        everyone, and the real sender was then told no code was shown."""
         with self._lock:
             pairing = self._pairing
-            if pairing is None or self.clock() >= pairing.until or pairing.tries >= PAIRING_TRIES:
+            if pairing is None or self.clock() >= pairing.until:
                 self._pairing = None
                 return None
+            used = pairing.tries_by.get(address, 0)
+            if used >= PAIRING_TRIES:
+                return None
+            pairing.tries_by[address] = used + 1
             pairing.tries += 1
             return pairing
 
@@ -497,21 +505,21 @@ class Listener:
     def _serve(self, listening: socket.socket) -> None:
         while not self._stopping:
             try:
-                connection, _ = listening.accept()
+                connection, address = listening.accept()
             except TimeoutError:
                 continue
             except OSError:                               # the socket was closed by stop()
                 return
             # each on a thread of its own: one that stalls in the handshake blocks no one after it
-            threading.Thread(target=self._answer, args=(connection,), daemon=True).start()
+            threading.Thread(target=self._answer, args=(connection, str(address[0])), daemon=True).start()
 
-    def _answer(self, connection: socket.socket) -> None:
+    def _answer(self, connection: socket.socket, address: str = "") -> None:
         claimed: Dict = {}
 
         def key_for(identity):
             claimed["identity"] = identity or ""
             if identity == PAIR_IDENTITY:
-                claimed["pairing"] = self.node._try_pairing()
+                claimed["pairing"] = self.node._try_pairing(address)
                 key = claimed["pairing"].key if claimed["pairing"] else b""
             else:
                 key = self.node.key_of(identity or "")
@@ -530,9 +538,12 @@ class Listener:
                 if claimed.get("identity") == PAIR_IDENTITY:
                     self._pair(line, claimed.get("pairing"))
                     return
-                peer = self.node.peer(claimed.get("identity", ""))
-                while peer is not None:
+                identity = claimed.get("identity", "")
+                while self.node.peer(identity) is not None:
                     message = _read(line)
+                    peer = self.node.peer(identity)       # card 148: forgotten meanwhile = the line is closed
+                    if peer is None:
+                        return
                     _write(line, self._reply(message, peer))
             except (EOFError, OSError, ValueError):
                 pass                                      # the sender hung up, went silent or sent rubbish
@@ -559,8 +570,13 @@ class Listener:
         if message.get("type") != "pair" or message.get("v") != PROTOCOL or not sender_id or len(sender_half) != 32:
             _write(line, {"ok": False, "error": "not a pairing message this Accipio understands"})
             return
-        if sender_id == self.node.id:
+        if sender_id == self.node.id or sender_id == PAIR_IDENTITY:
             _write(line, {"ok": False, "error": "an Accipio cannot be paired with itself"})
+            return
+        known = self.node.peer(sender_id)
+        if known is not None:                             # card 149: never silently replaced by a newcomer
+            _write(line, {"ok": False, "error": f"it is paired with an Accipio of that id already (\"{known.name}\"). "
+                                                "To pair again, forget it there first (Tools > Other Accipios)"})
             return
         if pairing is None or not self.node._use_pairing(pairing):
             _write(line, {"ok": False, "error": "the code has been used already"})
@@ -672,7 +688,8 @@ def pair(node: Node, host: str, port: int, code: str, timeout: float = TIMEOUT) 
         line = _connect(host, port, timeout, key_for, who)
     except Refused:
         if seen.get("showing") is False:
-            raise WrongCode(f"{who} is not showing a pairing code right now. Ask it for a new one.") from None
+            raise WrongCode(f"{who} is not showing a pairing code right now: it has run out, or it was used. "
+                            "Ask it for a new one.") from None
         raise WrongCode(f"{who} did not accept the code. Check it and type it again; after "
                         f"{PAIRING_TRIES} tries it needs a new code.") from None
     half = secrets.token_bytes(32)
@@ -692,6 +709,14 @@ def pair(node: Node, host: str, port: int, code: str, timeout: float = TIMEOUT) 
     collector_id = str(reply.get("id") or "")
     if not collector_id or len(collector_half) != 32:
         raise Refused(f"{who} gave an answer this Accipio does not understand.")
+    if collector_id in (node.id, PAIR_IDENTITY):
+        raise Refused(f"{who} gave this PC's own id: it cannot be paired with.")
+    known = node.peer(collector_id)
+    if known is not None and (known.host, known.port) != (host, port):
+        # card 149: another machine claiming a paired collector's id would take over its address (and the rows,
+        # with cookies, waiting for it). Pairing the same address again is fine.
+        raise Refused(f"{who} claims to be \"{known.name}\", which this PC reaches at {known.host}, port "
+                      f"{known.port}. Forget \"{known.name}\" first (Tools > Other Accipios) if it has moved.")
     peer = Peer(id=collector_id, name=" ".join(str(reply.get("name") or "").split()) or host, host=host, port=port)
     node.remember(peer, _long_key(half, collector_half, node.id, collector_id))
     return peer

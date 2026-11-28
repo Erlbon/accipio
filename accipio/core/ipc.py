@@ -14,7 +14,7 @@ import sys
 import threading
 from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Listener, answer_challenge, deliver_challenge
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 Handler = Callable[[Dict], Dict]
 TIMEOUT = 10.0                       # seconds; the browser waits on the native host, which waits on this
@@ -28,20 +28,48 @@ def address(folder: str) -> str:
 
 
 def key(folder: str) -> bytes:
-    """The shared key, made on first use. Only this user can read the config folder."""
+    """The shared key, made on first use. Only this user can read the config folder.
+
+    Code review card 150: the key is written whole to a file of its own (mode 0600) and then put in place only if
+    no key is there yet, so an app and a native host starting at the same moment end up with the same key; the one
+    that loses the race reads the winner's."""
     path = os.path.join(folder, "ipc.key")
+    data, found = _read_key(path)
+    if data is not None:
+        return data
+    os.makedirs(folder, exist_ok=True)
+    data = secrets.token_bytes(32)
+    temporary = f"{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(handle, "wb") as f:
+        f.write(data)
+    try:
+        if found:                                         # there but damaged (shorter than a key): replace it
+            os.replace(temporary, path)
+            return data
+        if sys.platform == "win32":
+            os.rename(temporary, path)                    # refuses when the file appeared meanwhile
+        else:
+            os.link(temporary, path)                      # the same, where rename would overwrite
+            os.remove(temporary)
+        return data
+    except FileExistsError:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        theirs, _ = _read_key(path)
+        return theirs if theirs is not None else data
+
+
+def _read_key(path: str) -> Tuple[Optional[bytes], bool]:
+    """(the key, or None when there is none or it is too short; whether a file is there at all)."""
     try:
         with open(path, "rb") as f:
             data = f.read()
-        if len(data) >= 32:
-            return data
     except FileNotFoundError:
-        pass
-    os.makedirs(folder, exist_ok=True)
-    data = secrets.token_bytes(32)
-    with open(path, "wb") as f:
-        f.write(data)
-    return data
+        return None, False
+    return (data if len(data) >= 32 else None), True
 
 
 class NotRunning(OSError):

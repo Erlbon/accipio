@@ -132,7 +132,8 @@ class Queue:
         self.speeds: Dict[int, int] = {}
         self.speed_limit = speed_limit                   # the total for both engines; refresh() shares it out
         self._shares: Dict[str, int] = {}
-        self.unpack_on = False                           # the archive trial (Preferences); off: archives are files
+        self._contents: Dict[int, tuple] = {}            # row id -> ((path, mtime), archive entries) (card 146)
+        self.unpack_on = False                          # the archive trial (Preferences); off: archives are files
         self.after_unpack = "keep"                       # or "delete": the archive goes to the Recycle Bin
         self.ask_playlists = True                        # offer the rest of a list a video link carries (Settings)
         # Whether this browser ("Chrome", "Vivaldi"...) asks where to save each file (browser_settings.asks); None =
@@ -682,7 +683,7 @@ class Queue:
         suggested one."""
         row = self.store.get(row_id)
         try:
-            entries = unpack.contents(row.path)
+            entries = self.archive_entries(row)
         except unpack.UnpackError as error:
             debug_log.note("archive unreadable", row=row_id, error=str(error))
             self.store.update(row_id, unpack={"state": "failed", "message": str(error)})
@@ -752,12 +753,33 @@ class Queue:
         rule_list = self.rule_set()
         return bool(steps) and bool(rule_list[steps[0].number - 1].conditions)
 
+    def archive_entries(self, row: Row) -> List[unpack.Entry]:
+        """What is inside a finished archive, read once and kept (code review card 146: a .tar.gz is decompressed
+        whole to list it, and the archive box asked again on every hover). Raises UnpackError."""
+        try:
+            stamp = os.stat(row.path).st_mtime_ns
+        except OSError as error:
+            raise unpack.UnpackError(f"The archive is not there any more: {error}") from error
+        kept = self._contents.get(row.id)
+        if kept is not None and kept[0] == (row.path, stamp):
+            return kept[1]
+        entries = unpack.contents(row.path)
+        self._contents[row.id] = ((row.path, stamp), entries)
+        return entries
+
+    def has_read(self, row_id: int) -> bool:
+        """Whether the archive's contents are known without reading it (the window asks before showing its box; no
+        disk access here, so a drive that hangs cannot freeze the window)."""
+        row = self.store.get(row_id)
+        kept = self._contents.get(row_id)
+        return row is not None and kept is not None and kept[0][0] == row.path
+
     def archive_plan(self, row_id: int, mode: str, folder: str = "",
                      entries: Optional[List[unpack.Entry]] = None) -> List[unpack.Move]:
         """Where each file would go: "folder" into ``folder`` (default: the archive's own folder), "sort" by the
         rules with the rest in ``folder`` (default: Default). Raises UnpackError."""
         row = self.store.get(row_id)
-        entries = unpack.contents(row.path) if entries is None else entries
+        entries = self.archive_entries(row) if entries is None else entries
         if mode == unpack.FOLDER:
             return unpack.plan_folder(entries, folder or row.folder, row.filename, exists=self.exists)
 
@@ -795,7 +817,7 @@ class Queue:
         row = self.store.get(row_id)
         rule_list = self.rule_set()
         try:
-            names = [e.name.replace("\\", "/").rsplit("/", 1)[-1] for e in unpack.contents(row.path)]
+            names = [e.name.replace("\\", "/").rsplit("/", 1)[-1] for e in self.archive_entries(row)]
         except unpack.UnpackError:
             names = []
         for name in names:
@@ -843,7 +865,7 @@ class Queue:
         if os.path.isfile(row.path):
             try:
                 self.store.update(row_id, why=why)
-                self._wait_for_choice(row, unpack.contents(row.path))
+                self._wait_for_choice(row, self.archive_entries(row))
                 return kept
             except unpack.UnpackError:
                 pass
@@ -927,6 +949,7 @@ class Queue:
         if row.state != COMPLETE:
             self._drop_partial(row)
         self.speeds.pop(row_id, None)
+        self._contents.pop(row_id, None)
         self.store.delete(row_id)
 
     def _drop_partial(self, row: Row) -> None:

@@ -118,15 +118,15 @@ def test_a_code_works_only_once(collector, sender, tmp_path):
     assert node.peer(other.id) is None and other.peers() == []
 
 
-def test_a_wrong_code_is_refused_and_three_tries_end_the_code(collector, sender):
+def test_a_wrong_code_is_refused_and_three_tries_end_the_code_for_that_address(collector, sender):
     node, listener, port, seen = collector
     code = node.begin_pairing()
     wrong = WRONG if code != WRONG else "BBBB-BBBB-BBBB"
     for _ in range(link.PAIRING_TRIES):
         with pytest.raises(link.WrongCode, match="did not accept the code"):
             link.pair(sender, "127.0.0.1", port, wrong)
-    assert node.pairing_left() == 0
-    with pytest.raises(link.WrongCode):                    # even the right code is too late now
+    assert node.pairing_left() > 0                         # card 147: other addresses may still use it
+    with pytest.raises(link.WrongCode):                    # even the right code is too late from this one now
         link.pair(sender, "127.0.0.1", port, code)
     assert node.peers() == [] and sender.peers() == []
 
@@ -175,9 +175,13 @@ def test_an_accipio_cannot_pair_with_itself(collector):
     assert node.peers() == []
 
 
-def test_pairing_again_replaces_the_old_key(paired, collector):
+def test_pairing_again_replaces_the_old_key_once_the_collector_forgot_it(paired, collector):
     sender, peer, node, seen = paired
     first = sender.key_of(node.id)
+    with pytest.raises(link.WrongCode, match="forget it there first"):       # code review card 149
+        link.pair(sender, "127.0.0.1", peer.port, node.begin_pairing())
+    assert sender.key_of(node.id) == first
+    node.forget(sender.id)
     link.pair(sender, "127.0.0.1", peer.port, node.begin_pairing())
     assert sender.key_of(node.id) != first and sender.key_of(node.id) == node.key_of(sender.id)
     assert len(node.peers()) == 1 and len(sender.peers()) == 1

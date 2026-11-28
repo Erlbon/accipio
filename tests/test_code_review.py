@@ -641,3 +641,30 @@ def test_141_progress_never_shows_more_than_all(tmp_path):
     store = Store(str(tmp_path / "q.db"))
     row = store.get(store.add("https://x.org/v", state=ACTIVE, source="video", done=1030, total=1000))
     assert QueueModel.fraction(None, row) == 1.0
+
+
+# ---- 146: an archive is read once, on the worker -------------------------------------------------------------------
+
+def test_146_an_archive_is_read_once_when_it_arrives_and_the_plans_reuse_it(world, monkeypatch):
+    import zipfile
+    import io
+    from accipio.core import unpack
+    q, engine, prober, base, _ = world
+    q.unpack_on = True
+    prober.serve("https://x.org/pack.zip", "pack.zip", "application/zip")
+    row = q.store.get(q.add("https://x.org/pack.zip"))
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as z:
+        z.writestr("a.txt", b"1")
+        z.writestr("b.pdf", b"2")
+    engine.finish(row.gid, data.getvalue())
+    reads = []
+    real = unpack.contents
+    monkeypatch.setattr(unpack, "contents", lambda path: reads.append(path) or real(path))
+    q.refresh()
+    assert len(reads) == 1 and q.has_read(row.id)
+    for _ in range(5):                               # the box: the suggestion, then a hover over each button
+        q.archive_plan(row.id, unpack.FOLDER)
+        q.archive_plan(row.id, unpack.SORT)
+    q.together_folder(row.id)
+    assert len(reads) == 1

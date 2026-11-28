@@ -69,3 +69,31 @@ def test_123_put_all_in_is_under_default_never_the_program_folder(app, tmp_path,
     box.all_in.setText(typed)
     entry = box.entries["https://x.org/a.zip"]
     assert box._folder_of(entry) == (os.path.normpath(os.path.join(base, under)), True)
+
+
+def test_145_cancel_stops_the_checks_still_waiting(app, tmp_path):
+    import threading
+    gate, checked = threading.Event(), []
+
+    def slow_preview(url):
+        checked.append(url)
+        gate.wait(5)
+        raise RuntimeError("not served")
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        box = add_dialog.AddDialog("https://x.org/saga-[1-40].cbz", str(tmp_path), pool.submit, slow_preview,
+                                   lambda t: t.split())
+        box.reject()
+        gate.set()
+        pool.submit(lambda: None).result(5)
+    finally:
+        pool.shutdown(wait=True)
+    assert len(checked) == 1                       # the one already running; the other 39 never started
+
+
+def test_145_the_main_windows_add_box_does_not_use_the_queues_worker(world):
+    win, engine, prober, base = world
+    used = []
+    win._show_add_dialog = lambda dialog: used.append(dialog.submit) or False
+    win.open_add_dialog("https://x.org/a.zip")
+    assert used == [win.checker.submit]
