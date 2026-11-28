@@ -158,7 +158,7 @@ class QueueModel(QAbstractTableModel):
     def fraction(self, row: Row) -> float:
         if row.state == COMPLETE:
             return 1.0
-        return row.done / row.total if row.total else 0.0
+        return min(1.0, row.done / row.total) if row.total else 0.0     # card 141: a video's total is an estimate
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         row = self.row_at(index)

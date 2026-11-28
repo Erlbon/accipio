@@ -7,11 +7,25 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
 
-from accipio.core import rules  # noqa: E402
 from accipio.core.rules import Condition, Rule  # noqa: E402
 from accipio.gui import add_dialog  # noqa: E402
 from accipio.gui.rules_dialog import RulesDialog  # noqa: E402
-from tests.test_gui import app  # noqa: E402,F401  (a fixture)
+from tests.test_gui import app, world  # noqa: E402,F401  (fixtures)
+
+
+def test_142_a_dropped_file_says_there_was_no_link(world, tmp_path):
+    from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PyQt6.QtGui import QDropEvent
+    win, engine, prober, base = world
+    assert "drop a link" in win.paste.placeholderText()
+    dropped = tmp_path / "x.torrent"
+    dropped.write_bytes(b"d4:infoe")
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(dropped))])
+    event = QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.NoButton,
+                       Qt.KeyboardModifier.NoModifier)
+    win.dropEvent(event)
+    assert "No link in what was dropped" in win.statusBar().currentMessage()
 
 
 def _done(value):

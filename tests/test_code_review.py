@@ -525,3 +525,119 @@ def test_123_a_folder_that_is_not_a_full_path_fails_the_row_instead_of_starting(
     prober.serve("https://x.org/a.zip", "a.zip")
     row = q.store.get(q.add("https://x.org/a.zip", folder="Comics"))
     assert row.state == ERROR and "not a full path" in row.error and not engine.jobs
+
+
+# ---- 121: a magnet's name is only a name ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("dn", ["C:%5CWindows%5Cnotepad.exe", "..%5C..%5Cx%5Cevil.exe", "%2Fetc%2Fpasswd"])
+def test_121_a_magnet_name_never_points_the_row_outside_its_folder(world, dn):
+    from accipio.core import torrents
+    q, engine, prober, base, _ = world
+    q.torrents = torrents.QBITTORRENT
+    q.pass_torrent = lambda *args, **kwargs: "Passed on."
+    row = q.store.get(q.add("magnet:?xt=urn:btih:" + "a" * 40 + "&dn=" + dn))
+    assert row.state == COMPLETE
+    assert os.path.dirname(row.path) == row.folder and "\\" not in row.filename and "/" not in row.filename
+
+
+# ---- 124: long and tricky names ----------------------------------------------------------------------------------
+
+def test_124_a_long_name_keeps_its_extension_and_ends_legally():
+    from accipio.core import rules
+    assert rules.safe_part("a" * 250 + ".zip") == "a" * 196 + ".zip"
+    cut = rules.safe_part("a" * 199 + ". b" + "c" * 50 + ".zip")
+    assert cut.endswith(".zip") and len(cut) <= 200 and not cut[:-4].endswith((".", " "))
+    assert rules.safe_part("x" * 300) == "x" * 200
+    assert rules.safe_part("æ" * 200 + ".epub").encode("utf-8").__len__() <= 250
+    assert rules.safe_part("æ" * 200 + ".epub").endswith(".epub")
+
+
+def test_124_format_characters_are_removed():
+    from accipio.core import rules
+    assert rules.safe_part("photo‮gpj.exe") == "photogpj.exe"
+    assert rules.safe_part("﻿report.pdf") == "report.pdf"
+
+
+# ---- 128, 129: unpacking -----------------------------------------------------------------------------------------
+
+def test_128_a_member_that_fails_its_check_leaves_nothing(tmp_path):
+    import zipfile
+    from accipio.core import unpack
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("dir/file.txt", b"hello world" * 1000)
+    data = bytearray(archive.read_bytes())
+    data[40] ^= 0xFF                                    # inside the compressed bytes: the CRC no longer fits
+    archive.write_bytes(bytes(data))
+    out = tmp_path / "out"
+    moves = unpack.plan_folder(unpack.contents(str(archive)), str(out), "a.zip", exists=os.path.exists)
+    with pytest.raises(unpack.UnpackError):
+        unpack.extract(str(archive), moves)
+    assert not out.exists() or [p for p in out.rglob("*")] == []
+
+
+def test_129_names_that_differ_only_by_case_both_unpack(tmp_path):
+    import zipfile
+    from accipio.core import unpack
+    archive = tmp_path / "b.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("README.txt", b"1")
+        z.writestr("readme.txt", b"2")
+    moves = unpack.plan_folder(unpack.contents(str(archive)), str(tmp_path / "o"), "b.zip", exists=os.path.exists)
+    assert len({m.target.lower() for m in moves}) == 2
+    unpack.extract(str(archive), moves)
+    assert sorted(os.listdir(tmp_path / "o" / "b")) == ["README.txt", "readme (1).txt"]
+
+
+# ---- 119: the debug log never holds a link's secrets --------------------------------------------------------------
+
+def test_119_links_in_the_debug_log_lose_passwords_and_query_values(tmp_path):
+    from accipio.core import debug_log
+    log = debug_log.DebugLog()
+    log.configure(str(tmp_path), True)
+    log.note("check", url="https://user:pw@files.example/f.zip?token=abc&x=1#frag", page="https://p.example/?s=q",
+             error="could not reach https://user:pw@files.example/f.zip?token=abc", headers={"Referer": "https://r/?k=v"})
+    text = (tmp_path / debug_log.FILE).read_text(encoding="utf-8")
+    assert "pw" not in text and "abc" not in text and "user" not in text and "k=v" not in text
+    assert "https://files.example/f.zip?token=<3>&x=<1>#<4>" in text
+
+
+# ---- 139: a link that ends in ")" ---------------------------------------------------------------------------------
+
+def test_139_a_closing_bracket_that_belongs_to_the_link_stays():
+    pytest.importorskip("PyQt6")
+    from accipio.gui.main_window import links_in
+    assert links_in("see https://en.wikipedia.org/wiki/Dune_(novel).") == ["https://en.wikipedia.org/wiki/Dune_(novel)"]
+    assert links_in("(at https://x.org/a.zip)") == ["https://x.org/a.zip"]
+    assert links_in("\"https://x.org/b.zip\",") == ["https://x.org/b.zip"]
+
+
+# ---- 140: the content check ---------------------------------------------------------------------------------------
+
+def test_140_utf16_text_is_not_an_mp3_and_one_picture_is_not_a_comic(tmp_path):
+    import zipfile
+    from accipio.core import sniff
+    text = tmp_path / "download"
+    text.write_bytes("hello, this is a log file".encode("utf-16"))
+    assert sniff.sniff(str(text)) is None
+    one = tmp_path / "one.zip"
+    with zipfile.ZipFile(one, "w") as z:
+        z.writestr("photo.jpg", b"x")
+        z.writestr("notes.txt", b"x")
+    assert sniff.sniff(str(one)) == "zip"
+    comic = tmp_path / "comic.zip"
+    with zipfile.ZipFile(comic, "w") as z:
+        for n in range(3):
+            z.writestr(f"{n:02d}.jpg", b"x")
+    assert sniff.sniff(str(comic)) == "cbz"
+
+
+# ---- 141: never more than 100 % -----------------------------------------------------------------------------------
+
+def test_141_progress_never_shows_more_than_all(tmp_path):
+    pytest.importorskip("PyQt6")
+    from accipio.core.store import Store
+    from accipio.gui.queue_model import QueueModel
+    store = Store(str(tmp_path / "q.db"))
+    row = store.get(store.add("https://x.org/v", state=ACTIVE, source="video", done=1030, total=1000))
+    assert QueueModel.fraction(None, row) == 1.0

@@ -2,6 +2,19 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#04 -- Files land where they should, and leave nothing behind (code review cards 119, 121, 122, 124, 127, 128, 129, 139, 140, 141, 142)
+
+- **The debug log no longer holds a link's password or tokens (119).** In every link it writes, the user name and password are left out and each query value is replaced by its length (`?token=<3>`), so "Copy for bug report" is safe to paste.
+- **A magnet link's name is only a name (121).** A magnet whose name was a path (`C:\Windows\notepad.exe`, `..\..\x.exe`) made the finished row point at that file, and the row menu offered to run it.
+- **The Add box's folder is kept while a playlist waits for your yes (122).** Before, every video went where the rules said.
+- **Long and odd file names (124).** A name over 200 characters keeps its extension (the cut is in the name before it), never ends in a dot or a space, and stays within 255 bytes for Linux and Mac. Invisible direction marks, which can make `gpj.exe` look like `exe.jpg`, are taken out.
+- **Removing an unfinished video deletes yt-dlp's parts (127)**, also after a restart: the `.part` and `.ytdl` files, a stream finished before the merge (`Title.f137.mp4`) and the merge's `.temp` file.
+- **Unpacking (128, 129).** A failed unpack no longer leaves an `.accipio-part` file and its folder. An archive with `README.txt` and `readme.txt` unpacks as a folder (the second becomes `readme (1).txt`) instead of failing.
+- **A link that ends in ")" keeps it when the bracket belongs to it (139)**, such as Wikipedia's `Dune_(novel)`. A link from the browser is taken exactly as given.
+- **The content check (140).** UTF-16 text is no longer taken for an MP3 (a bare MP3 now needs two real audio frames), and a zip with one picture and a text file is no longer called a comic book (a comic needs three pictures or a ComicInfo.xml).
+- **Progress never shows more than 100 % (141).** A video's size from yt-dlp is an estimate the download can pass.
+- **The paste bar says "Paste links or drop a link here" (142)**, and a dropped file that holds no link says so in the status bar instead of doing nothing.
+
 ## 2026-11-28#03 -- Fewer ways to stop or crash Accipio (code review cards 123, 125, 126, 130, 131, 133, 134, 135, 136, 137, 138)
 
 - **A regular expression that cannot be read no longer stops downloads (130, 138).** A Name or Video condition with "Regular expression" ticked and `*.pdf` or `(` in it, a rename line with `a{99999999999}`, or a time rule with `²` in it simply does not fit now. Before, every download that reached such a rule failed. The Rules window also refuses OK while a rule has such an expression, says which rule, and selects it.

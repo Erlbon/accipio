@@ -51,8 +51,20 @@ LINK = re.compile(r"(?:https?|ftp)://\S+|magnet:\?\S+", re.IGNORECASE)
 def links_in(text: str) -> List[str]:
     """Every http(s)/ftp link, and every magnet link, in pasted or dropped text, in order, without repeats. (What
     happens to a magnet link is the queue's business: passed on to a torrent program, or refused when that is off.)"""
-    found = [m.group(0).rstrip(".,;)>\"'") for m in LINK.finditer(text or "")]
+    found = [_trimmed(m.group(0)) for m in LINK.finditer(text or "")]
     return list(dict.fromkeys(found))
+
+
+def _trimmed(link: str) -> str:
+    """A link without the punctuation of the sentence around it. A ")" goes only when the link has more ")" than
+    "(" (code review card 139: Wikipedia's ``Dune_(novel)`` lost its bracket)."""
+    while link:
+        last = link[-1]
+        if last in ".,;>\"'" or (last == ")" and link.count(")") > link.count("(")):
+            link = link[:-1]
+        else:
+            break
+    return link
 
 
 def ytdlp_version() -> Optional[str]:
@@ -179,7 +191,7 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         self.paste = QLineEdit()
-        self.paste.setPlaceholderText("Paste links or drop files here")
+        self.paste.setPlaceholderText("Paste links or drop a link here")
         self.paste.returnPressed.connect(self.add_from_bar)
         self.paste.setToolTip("Enter adds the links at once; Shift+Enter opens the Add box to check them first")
         boxed = QShortcut(QKeySequence("Shift+Return"), self.paste, context=Qt.ShortcutContext.WidgetShortcut)
@@ -347,7 +359,8 @@ class MainWindow(QMainWindow):
             self.bridge.quit_requested.emit()
             return {"ok": True, "pid": os.getpid()}
         if kind == "add":
-            links = links_in(str(message.get("url") or ""))
+            given = str(message.get("url") or "").strip()     # card 139: the browser's link is taken as it is
+            links = [given] if LINK.fullmatch(given) else links_in(given)
             if not links:
                 return {"ok": False, "error": "not a link Accipio can download"}
             headers = {name: str(message[key]) for key, name in
@@ -782,6 +795,8 @@ class MainWindow(QMainWindow):
         text = "\n".join(u.toString() for u in mime.urls()) if mime.hasUrls() else mime.text()
         if self.add_links(text):
             event.acceptProposedAction()
+        else:                                             # card 142: a dropped file is not a link
+            self.statusBar().showMessage("No link in what was dropped. Drop a link, or paste one.", 6000)
 
     # ---- the selection ---------------------------------------------------------------------------------------
 
