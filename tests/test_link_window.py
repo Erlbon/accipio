@@ -1,6 +1,7 @@
 """The windows of the link to other Accipios: Tools > Other Accipios, the Add box, the right-click menu. Offscreen,
 everything under tmp_path, a stand-in key store (never the real keyring), and no network but 127.0.0.1."""
 import concurrent.futures
+import gc
 import os
 import socket
 
@@ -9,7 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6")
 
-from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtCore import QEvent, Qt  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
 from accipio.core import link, rules, settings  # noqa: E402
@@ -65,6 +66,12 @@ def close(win):
     win.close()
     QApplication.sendPostedEvents(None, 0)
     QApplication.processEvents()
+    # 2026-11-28: a closed window was left for Python's garbage collector, which then deleted it (and its dialogs)
+    # at a random moment inside a later test: an access violation that stopped the whole run. Delete it here.
+    win.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    gc.collect()
 
 
 @pytest.fixture
