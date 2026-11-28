@@ -5,7 +5,7 @@
 // a download Accipio did not take is handed back with suggest() so Chrome carries on as usual.
 
 const state = { reply: { ok: true }, takeover: true, sent: [], cancelled: [], erased: [], listener: null,
-                session: {}, changed: null, saved: {} };
+                session: {}, changed: null, saved: {}, menu: null, message: null, tabs: {}, downloaded: [] };
 const noop = { addListener() {} };
 
 globalThis.chrome = {
@@ -22,9 +22,10 @@ globalThis.chrome = {
     lastError: null,
     getURL: (path) => "chrome-extension://ongnefecmhlaofpaaoehcdmdinnlgble/" + path,
     sendNativeMessage: (host, message, callback) => { state.sent.push(message); callback(state.reply); },
-    onInstalled: noop, onStartup: noop, onMessage: noop,
+    onInstalled: noop, onStartup: noop, onMessage: { addListener: (f) => { state.message = f; } },
   },
-  contextMenus: { onClicked: noop, removeAll() {}, create() {} },
+  contextMenus: { onClicked: { addListener: (f) => { state.menu = f; } }, removeAll() {}, create() {} },
+  tabs: { get: async (id) => { if (!(id in state.tabs)) throw new Error("no tab " + id); return state.tabs[id]; } },
   downloads: {
     onDeterminingFilename: { addListener: (f) => { state.listener = f; } },
     onCreated: noop,
@@ -32,7 +33,7 @@ globalThis.chrome = {
     search: async (query) => (state.saved[query.id] ? [state.saved[query.id]] : []),
     cancel: async (id) => { state.cancelled.push(id); },
     erase: async (query) => { state.erased.push(query.id); },
-    download() {},
+    download(options) { state.downloaded.push(options.url); },
   },
 };
 if (!globalThis.navigator) globalThis.navigator = { userAgent: "test" };
@@ -128,5 +129,60 @@ state.takeover = false;
 await determine({ ...blob, id: 15 });
 if ((await saved(15, { url: blob.url, filename: "C:\\x\\notes.txt" })).length) fail("with the takeover off Chrome's files are left alone");
 if ((await saved(99, { url: link.url, filename: "C:\\x\\other.bin" })).length) fail("a download nobody asked about is not reported");
+
+// Code review card 118: nothing from a private window, also not by right-click or the popup's button.
+state.takeover = true;
+state.reply = { ok: true };
+const normalTab = { id: 7, url: "https://a.org/page", incognito: false };
+const privateTab = { id: 8, url: "https://a.org/page", incognito: true };
+state.tabs = { 7: normalTab, 8: privateTab };
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+for (const menuItemId of ["accipio-link", "accipio-media", "accipio-page", "accipio-chrome"]) {
+  const before = state.sent.length;
+  const downloads = state.downloaded.length;
+  await state.menu({ menuItemId, linkUrl: link.url, srcUrl: link.url, pageUrl: privateTab.url }, privateTab);
+  if (state.sent.length !== before || state.downloaded.length !== downloads)
+    fail(menuItemId + " in a private window must do nothing: " + JSON.stringify(state.sent.slice(before)));
+}
+let before = state.sent.length;
+await state.menu({ menuItemId: "accipio-link", linkUrl: link.url, pageUrl: normalTab.url }, normalTab);
+if (state.sent.length !== before + 1 || state.sent.at(-1).url !== link.url) fail("a normal window's right-click must still offer the link");
+
+async function ask(message) {
+  let answer = null;
+  if (state.message(message, {}, (reply) => { answer = reply; }) !== true) fail("the popup's message must be answered later");
+  await pause();
+  return answer;
+}
+before = state.sent.length;
+let answer = await ask({ type: "grab-page", url: privateTab.url, tabId: 8 });
+if (answer.ok || !/private/.test(answer.error) || state.sent.length !== before) fail("the popup's button must refuse a private tab");
+answer = await ask({ type: "grab-page", url: privateTab.url });
+if (answer.ok || state.sent.length !== before) fail("the popup's button must refuse a tab it cannot look up");
+answer = await ask({ type: "grab-page", url: normalTab.url, tabId: 7 });
+if (!answer.ok || state.sent.length !== before + 1) fail("the popup's button must still send a normal tab's page");
+
+// Code review card 154: "Download with Chrome instead" lives in session storage (kept when the service worker
+// stops) and only for PASS_FOR: after that the same link is Accipio's again.
+const { PASS_FOR } = await import(new URL("../../extension/background.js", import.meta.url));
+const realNow = Date.now;
+let now = realNow();
+Date.now = () => now;
+const later = "https://a.org/later.zip";
+await state.menu({ menuItemId: "accipio-chrome", linkUrl: later, pageUrl: normalTab.url }, normalTab);
+if (state.downloaded.at(-1) !== later) fail("Download with Chrome instead must start the browser's download");
+if (!state.session["pass-through"] || !(later in state.session["pass-through"])) fail("the link must be kept in session storage");
+before = state.sent.length;
+if (!(await determine({ ...link, id: 20, url: later }))) fail("a link given to Chrome must go to Chrome");
+if (state.sent.slice(before).some((m) => m.type === "add")) fail("a link given to Chrome must not be offered to Accipio");
+before = state.sent.length;
+if (await determine({ ...link, id: 21, url: later })) fail("one click lets Chrome have one download only");
+if (state.sent.at(-1).type !== "add") fail("the second click must go to Accipio");
+await state.menu({ menuItemId: "accipio-chrome", linkUrl: later, pageUrl: normalTab.url }, normalTab);  // a 404, say
+now += PASS_FOR + 1;
+before = state.sent.length;
+if (await determine({ ...link, id: 22, url: later })) fail("an old Download with Chrome instead must have run out");
+if (Object.keys(state.session["pass-through"]).length) fail("a run-out link must be dropped from session storage");
+Date.now = realNow;
 
 console.log("ok");
