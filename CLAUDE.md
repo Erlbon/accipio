@@ -342,6 +342,54 @@ the last; the next new question is 116.
   every tab page paints the window's colour (`style.plain_page`). **22:** the Connect window takes its width first,
   then the height its text needs at that width.
 
+## Code review of 2026-11-28 (cards 116-167; the user's answers of 2026-11-28)
+Record: `C:\Temp\Claude\accipio-code-review-2026-11-28\` (`review.md`, `answers.md`, the handovers). 43 Yes cards fixed
+in builds 2026-11-28#01-#09; card 167 was No (closed). Tests: `tests/test_code_review*.py`, named by card number.
+The next new card or question number for accipio is **169**.
+- Decided while fixing (the fixing threads' decisions, told to the user): 117 aria2 gets the probe's END address
+  without Cookie/Authorization when a redirect leaves the site (`probe.same_site`; aria2 1.37 takes no cookie file per
+  download), and Retry checks such a row again first. 123 "Put all in" `Comics` / `%default%\Comics` = under Default.
+  134 one Accipio at a time (`core/instance.py`); the host never starts a second one or sends twice. 136 a huge series
+  is counted before the question, no hard cap after a yes. 145 Add still checks each link again in `Queue.add`. 146
+  `_openable` still looks at the disk every 500 ms. 147 three tries per ADDRESS for a pairing code. 149 pairing the
+  same two again needs Forget on the collector first. 161 closing waits `CLOSE_WAIT` (3 s) for the queue's running
+  call, then goes on. 162 header text is put on one line where links come in (`probe.clean_headers`) and again in
+  `Aria2.add`. 163 checked and not real: the link's queue changes and Remove share the window's worker.
+- `.githooks/pre-commit` (card 155) is bash, reads `git diff --cached -z --diff-filter=ACMR` and checks the STAGED copy
+  (`git show ":path"`; JavaScript is written beside the original for the check so node sees the same package.json).
+  Worth copying to C:\Dev\Veritas\.githooks, which accipio's came from (not done: Veritas was not to be touched).
+- Extension 0.1.7 (cards 118, 154): nothing from a private window (menu and popup; the popup passes its `tabId` and
+  the worker looks the tab up); "Download with Chrome instead" is `{url: until}` under `pass-through` in
+  `chrome.storage.session`, `PASS_FOR` 30 s.
+
+### Open items from the review (Later, the user's answer; and found while fixing)
+- **143** A file group with `gz` does not catch `name.tar.gz`: `rules.split_name` gives `tar.gz` and the whole compound
+  extension is compared. Fix: also test the last piece of a compound extension.
+- **144** Number settings are not checked when settings.json is read (`settings.py`, only `clear_after_minutes` and
+  `link_port` are): `"speed_limit_kib": "5"` or `connections: 0` goes through. Fix: coerce and clamp in `__post_init__`.
+- **151** A pipe `file` message can have any of the user's files moved by the rules (`Queue.file_saved` checks only
+  `isabs` and `isfile`; a UNC path makes Windows contact that host). Same user only. Fix: only a browser's download
+  folders, no UNC paths, no old files.
+- **152** Importing rules never shows which folders the file sends downloads to (`settings.import_rules`,
+  `rules_dialog`): a shared rules.json could send scripts to the Startup folder. Fix: list the folders before loading,
+  flag absolute paths outside the user's profile.
+- **158** The build bundles aria2 without checking its hash or licence files again (`build_exe.bat` only tests that
+  `aria2c.exe` exists; `fetch_engines.py` writes file by file), so an interrupted fetch can ship aria2 without
+  `COPYING`. Fix: extract to a temp folder and move it in one step; the spec checks every licence file is there.
+- **164** Firefox: a yes that arrives just as a small download completes can leave the file twice (`background.js`
+  onCreated branch: one search, then `cancel` of a completed item does nothing, `erase` hides it). Fix: search again
+  and `removeFile`; a case in `tests/js/firefox.mjs`. Needs a new signed Firefox version: batch it.
+- **165** Takeover of a single-use or POST download link: Chrome's item has no method or body, so Accipio's HEAD/GET
+  probe may use up a one-time link after Chrome's copy was cancelled. Check with a local one-time server in a real
+  Chrome.
+- **166** yt-dlp merging into another container whose name exists (`Queue._free` checks only the `.mp4` name; with
+  `overwrites: False` an existing `.mkv` makes yt-dlp say "already downloaded" and the row points at the old file;
+  nothing is overwritten). Check with a real yt-dlp run.
+- **168** (new, 2026-11-28) aria2's session file still holds the Cookie header of an unfinished download: aria2 ignores
+  `load-cookies` per download (tested with aria2 1.37.0), so the "cookies out of the session file" part of card 120
+  is NOT done (the rest is: `--no-conf=true`, and on Linux/Mac the RPC secret in a private file). Options when it is picked up: one cookie file for all
+  downloads, or keep cookies out of aria2 and let the probe resolve the final address.
+
 ## Conventions (as in the Redactor apps)
 - **Version bump at check-in:** build number `YYYY-MM-DD#NN` in `accipio/core/version.py`. Every commit that
   changes real code runs `python bump_version.py` and adds a matching `CHANGELOG.md` section in the same
