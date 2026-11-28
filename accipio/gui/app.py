@@ -120,7 +120,12 @@ def main(argv=None) -> int:
         except aria2.Aria2Error as error:
             QMessageBox.critical(None, APP_NAME, f"Accipio cannot start its download engine.\n\n{error}")
             raise SystemExit(1)
-        window = MainWindow(services)
+        try:
+            window = MainWindow(services)
+        except BaseException:                            # card 160: never leave aria2 running behind a failed start
+            from accipio.gui.main_window import close_services_quietly
+            close_services_quietly(services.store, [e for e in (services.engine, services.video_engine) if e])
+            raise
         if start_minimized(argv):
             window.setWindowState(Qt.WindowState.WindowMinimized)    # run_app's show() keeps the state
         return window

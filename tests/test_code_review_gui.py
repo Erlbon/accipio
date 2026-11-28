@@ -97,3 +97,102 @@ def test_145_the_main_windows_add_box_does_not_use_the_queues_worker(world):
     win._show_add_dialog = lambda dialog: used.append(dialog.submit) or False
     win.open_add_dialog("https://x.org/a.zip")
     assert used == [win.checker.submit]
+
+
+# ---- 160: a failed start stops the aria2 it started ----------------------------------------------------------------
+
+def test_160_a_start_that_fails_after_aria2_started_stops_it_and_closes_the_queue(tmp_path, monkeypatch):
+    import sqlite3
+    from accipio.core import aria2, settings
+    from accipio.gui import main_window as mw
+    folder = str(tmp_path / "config")
+    settings.save_settings(folder, settings.Settings(base_folder=str(tmp_path / "Downloads")))
+    made = []
+
+    class StandIn:
+        def __init__(self, exe, session, **kw):
+            self.stopped = False
+            made.append(self)
+
+        def start(self):
+            return self
+
+        def stop(self, wait=0.0):
+            self.stopped = True
+
+    stores = []
+    real_store = mw.Store
+    monkeypatch.setattr(mw, "Store", lambda path: stores.append(real_store(path)) or stores[-1])
+    monkeypatch.setattr(aria2, "find_aria2c", lambda: "aria2c")
+    monkeypatch.setattr(aria2, "Aria2", StandIn)
+
+    def broken_queue(*args, **kwargs):
+        raise ValueError("a damaged row")
+
+    monkeypatch.setattr(mw, "Queue", broken_queue)
+    with pytest.raises(ValueError, match="a damaged row"):
+        mw.open_services(folder, video_engine=False)
+    assert len(made) == 1 and made[0].stopped
+    with pytest.raises(sqlite3.ProgrammingError):
+        stores[0].rows()
+
+
+def test_160_an_engine_passed_in_is_left_to_its_owner(tmp_path, monkeypatch):
+    from accipio.core import settings
+    from accipio.gui import main_window as mw
+    from tests.test_gui import Engine
+    folder = str(tmp_path / "config")
+    settings.save_settings(folder, settings.Settings(base_folder=str(tmp_path / "Downloads")))
+    monkeypatch.setattr(mw, "Queue", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    engine = Engine()
+    with pytest.raises(ValueError):
+        mw.open_services(folder, engine=engine, video_engine=False)
+    assert not engine.stopped
+
+
+# ---- 163: "download here" and Remove run on the same worker, one after the other -----------------------------------
+
+def test_163_the_links_queue_changes_run_on_the_windows_worker(world):
+    import threading
+    win, engine, prober, base = world
+    where = []
+    for run in (win.link.run, win.link.sender.run):      # not_handed -> _download_here -> _start goes through these
+        future = run(lambda: where.append(threading.current_thread().name))
+        future.result(5)
+    remove = win.run(lambda: where.append(threading.current_thread().name))
+    remove.result(5)
+    assert len(where) == 3 and len(set(where)) == 1 and where[0].startswith("accipio-queue")
+
+
+# ---- 161: closing goes on when a step fails, and does not wait long for a running call ----------------------------
+
+def test_161_a_failing_pipe_stop_still_stops_the_engine_and_closes_the_queue(world):
+    import sqlite3
+
+    class BadPipe:
+        def stop(self):
+            raise OSError("the pipe is broken")
+
+    win, engine, prober, base = world
+    win.ipc = BadPipe()
+    win.close()
+    assert engine.stopped
+    with pytest.raises(sqlite3.ProgrammingError):
+        win.services.store.rows()
+
+
+def test_161_exit_gives_a_running_check_only_close_wait_seconds(world, monkeypatch):
+    import threading
+    import time
+    from accipio.gui import main_window as mw
+    win, engine, prober, base = world
+    monkeypatch.setattr(mw, "CLOSE_WAIT", 0.2)
+    release = threading.Event()
+    win.worker.submit(release.wait, 10)                   # a link check that takes its time
+    started = time.monotonic()
+    try:
+        win.close()
+        assert time.monotonic() - started < 2.0
+        assert engine.stopped
+    finally:
+        release.set()

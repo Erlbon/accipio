@@ -192,8 +192,24 @@ class Queue:
                 self.store.update(row.id, gid=gid)
             elif row.state == PROBING:
                 self.store.update(row.id, state=ERROR, error="Accipio closed while checking this link. Retry to start it.")
+            elif row.gid not in known and self._finished_while_closing(row):
+                size = os.path.getsize(row.path)          # card 159: aria2 does not keep finished downloads
+                debug_log.note("finished while closing", row=row.id, size=size)
+                self._finish(row, aria2.Status(row.gid, "complete", size, size, 0, 0, row.path))
             elif row.gid not in known:
                 self.store.update(row.id, state=ERROR, error="The engine lost this download (its saved queue was missing). Retry to start it again.")
+
+    @staticmethod
+    def _finished_while_closing(row: Row) -> bool:
+        """aria2 leaves a download out of its saved session once it is complete, so a file that finished after the
+        last refresh() looks lost at the next start. It is complete when the file is there, aria2's control file
+        (``.aria2``) is not, and the size is the one the server gave (when it gave one)."""
+        if row.source == "video" or not row.filename or row.state != ACTIVE:
+            return False
+        path = row.path
+        if not os.path.isfile(path) or os.path.exists(path + ".aria2"):
+            return False
+        return not row.total or os.path.getsize(path) == row.total
 
     # ---- adding ----------------------------------------------------------------------------------------------
 
@@ -269,7 +285,8 @@ class Queue:
             folder: str = "", filename: str = "", whole_list: bool = False) -> int:
         """Queue a link. ``folder`` and ``filename`` are the Add box's overrides (empty = the rules decide);
         ``whole_list``: a playlist was approved already, so no question."""
-        row_id = self.store.add(url, page_url=page_url, headers=headers or {}, state=PROBING, pinned=bool(folder),
+        row_id = self.store.add(url, page_url=page_url, headers=probe.clean_headers(headers), state=PROBING,
+                                pinned=bool(folder),
                                 added=self.clock().isoformat(timespec="seconds"),
                                 video={"whole_list": True} if whole_list else {})
         self._start(row_id, folder=folder, filename=filename)
@@ -1101,7 +1118,7 @@ class Queue:
             for row in self.store.rows():
                 if row.remote.get("from") == peer_id and row.remote.get("ref") == ref:
                     return row.id, False
-        return self.store.add(url, page_url=page_url, headers=headers or {}, state=PROBING,
+        return self.store.add(url, page_url=page_url, headers=probe.clean_headers(headers), state=PROBING,
                               added=self.clock().isoformat(timespec="seconds"),
                               remote={"from": peer_id, "from_name": peer_name, "ref": ref}), True
 

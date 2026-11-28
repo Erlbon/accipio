@@ -51,6 +51,11 @@ def dropped(error: OSError) -> bool:
     return isinstance(error, (ConnectionResetError, ConnectionAbortedError))
 
 
+def _one_line(text: str) -> str:
+    """No line break or other control character (tab stays) in a header aria2 is given (code review card 162)."""
+    return "".join(" " if (ord(c) < 32 and c != "\t") or c == "\x7f" else c for c in str(text))
+
+
 def new_gid() -> str:
     """An id for a new download in aria2's form: 16 hex digits, never all zero (aria2's "gid" option)."""
     while True:
@@ -325,15 +330,16 @@ class Aria2:
             user_agent: str = "", cookies: str = "", paused: bool = False) -> str:
         """Start a download into folder/filename (the folder is created if needed). Returns aria2's id."""
         options: Dict[str, Any] = {"dir": folder, "out": filename}
-        all_headers = list(headers)
+        # card 162: aria2 sends a CR/LF inside a value as it is, which would be a header line of its own
+        all_headers = [_one_line(h) for h in headers]
         if cookies:
-            all_headers.append("Cookie: " + cookies)
+            all_headers.append("Cookie: " + _one_line(cookies))
         if all_headers:
             options["header"] = all_headers
         if referer:
-            options["referer"] = referer
+            options["referer"] = _one_line(referer)
         if user_agent:
-            options["user-agent"] = user_agent
+            options["user-agent"] = _one_line(user_agent)
         if paused:
             options["pause"] = "true"
         return self._add_once([url], options)
