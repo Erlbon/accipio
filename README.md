@@ -82,7 +82,7 @@ release; it is used from the next start.
 
 ```powershell
 python tools\fetch_engines.py      # aria2, once per clone
-python -m accipio                  # also registers the browser link for Chrome and Edge
+python -m accipio                  # also registers the browser link for Chrome, Edge and Firefox
 ```
 
 Then load the `extension` folder unpacked as above.
@@ -97,8 +97,9 @@ makes the installer, `dist\Accipio-<build>-windows-x64-setup.exe`, from `install
 ## Status
 
 Direct downloads, the rules, the window, video sites, the browser link, notifications, progress on the taskbar button and yt-dlp updates work.
+Torrents are passed on to your torrent program, never downloaded by Accipio itself.
 Not yet: running a command when a download finishes (the rules editor hides that field until it does),
-schedules, torrents, and a Chrome Web Store listing. See [docs/design.md](docs/design.md) and
+schedules, and a Chrome Web Store listing. See [docs/design.md](docs/design.md) and
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Licences

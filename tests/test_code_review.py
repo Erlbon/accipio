@@ -668,3 +668,63 @@ def test_146_an_archive_is_read_once_when_it_arrives_and_the_plans_reuse_it(worl
         q.archive_plan(row.id, unpack.SORT)
     q.together_folder(row.id)
     assert len(reads) == 1
+
+
+# ---- 155: the pre-commit hook checks renamed files and the staged copy ---------------------------------------------
+
+def _git(repo, *args):
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # the pre-push hook sets GIT_DIR
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".githooks")
+    return subprocess.run(["git", "-c", "core.hooksPath=" + hooks.replace(os.sep, "/"), "-c", "user.name=t",
+                           "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+                          cwd=repo, env=env, capture_output=True, text=True)
+
+
+def test_155_a_renamed_file_and_a_staged_broken_hunk_are_both_caught(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    assert _git(repo, "init", "-q").returncode == 0
+    (repo / "a b.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "a b.py")
+    assert _git(repo, "commit", "-q", "-m", "one").returncode == 0
+    _git(repo, "mv", "a b.py", "c d.py")                     # renamed, then broken: status R, a name with a space
+    (repo / "c d.py").write_text("x = (\n", encoding="utf-8")
+    _git(repo, "add", "c d.py")
+    done = _git(repo, "commit", "-q", "-m", "two")
+    assert done.returncode != 0 and "syntax error in c d.py" in done.stderr
+    _git(repo, "add", "c d.py")                              # staged broken, disk fine afterwards
+    (repo / "c d.py").write_text("x = 3\n", encoding="utf-8")
+    done = _git(repo, "commit", "-q", "-m", "three")
+    assert done.returncode != 0 and "syntax error in c d.py" in done.stderr
+    _git(repo, "add", "c d.py")
+    assert _git(repo, "commit", "-q", "-m", "four").returncode == 0
+
+
+def test_155_control_characters_and_javascript_are_checked_in_the_staged_copy(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "n.md").write_bytes(b"a" + bytes([1]) + b"b\n")
+    (repo / "m.mjs").write_text("export const a = (;\n", encoding="utf-8")
+    _git(repo, "add", "n.md", "m.mjs")
+    done = _git(repo, "commit", "-q", "-m", "one")
+    assert done.returncode != 0
+    assert "control character in n.md" in done.stderr and "syntax error in m.mjs" in done.stderr
+    assert sorted(os.listdir(repo)) == [".git", "m.mjs", "n.md"]          # the staged copy for node is gone again
+
+
+# ---- 156: the uninstaller removes the Firefox host file and survives an apostrophe in the path ---------------------
+
+def test_156_the_uninstaller_deletes_the_firefox_host_file_and_quotes_the_folder():
+    from accipio.core import browser
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "installer", "accipio.iss"), encoding="utf-8") as f:
+        script = f.read()
+    deleted = script.split("[UninstallDelete]")[1].split("\n[")[0]
+    assert browser.HOST == "no.erlbon.accipio"
+    assert '"{userappdata}\\Accipio\\{#HostKey}.firefox.json"' in deleted
+    stop = next(line for line in script.splitlines() if 'RunOnceId: "WaitForAccipio"' in line)
+    assert "-like" not in stop and "'{app}" not in stop
+    assert "{code:AppForPowerShell}" in stop and ".StartsWith(" in stop
+    assert "StringChangeEx(Result, '''', '''''', True)" in script

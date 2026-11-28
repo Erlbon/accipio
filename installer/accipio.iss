@@ -89,11 +89,14 @@ Filename: "{app}\Accipio.exe"; Description: "Start Accipio"; Flags: postinstall 
 Filename: "{app}\Accipio.exe"; Parameters: "--quit"; RunOnceId: "QuitAccipio"; Flags: runhidden waituntilterminated
 ; aria2 takes a few seconds to exit on Windows; until it has, its exe cannot be deleted. Only this install's
 ; processes; whatever still runs after 20 seconds is stopped by force, or the uninstaller would leave files behind.
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""$mine = {{ Get-Process Accipio,aria2c -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' } }; & $mine | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; & $mine | Stop-Process -Force -ErrorAction SilentlyContinue"""; RunOnceId: "WaitForAccipio"; Flags: runhidden waituntilterminated
+; The folder goes in through AppForPowerShell (each ' doubled, card 156 of the code review: a user named O'Neil) and is
+; compared with StartsWith, not -like, so [ and ] in it are plain characters, not wildcards.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""$app = '{code:AppForPowerShell}\'; $mine = {{ Get-Process Accipio,aria2c -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith($app, [System.StringComparison]::OrdinalIgnoreCase) } }; & $mine | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; & $mine | Stop-Process -Force -ErrorAction SilentlyContinue"""; RunOnceId: "WaitForAccipio"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: files; Name: "{userappdata}\Accipio\native-host.cmd"
 Type: files; Name: "{userappdata}\Accipio\{#HostKey}.json"
+Type: files; Name: "{userappdata}\Accipio\{#HostKey}.firefox.json"
 
 [Messages]
 FinishedLabel=Accipio is installed.%n%nOne step is left, once: adding the browser extension, so the downloads you click in your browser (Chrome, Edge, Firefox, Opera, Opera GX, Brave or Vivaldi) come to Accipio. The help page below shows how; Accipio shows the same steps until it is done.
@@ -102,6 +105,13 @@ FinishedLabel=Accipio is installed.%n%nOne step is left, once: adding the browse
 var
   IsUpdate: Boolean;
   OtherManagers: String;
+
+// The program folder for a single-quoted PowerShell string: each ' doubled (code review card 156).
+function AppForPowerShell(Param: String): String;
+begin
+  Result := ExpandConstant('{app}');
+  StringChangeEx(Result, '''', '''''', True);
+end;
 
 function FfmpegPresent: Boolean;
 begin
