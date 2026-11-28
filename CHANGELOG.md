@@ -2,6 +2,12 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#09 -- The extension stays out of private windows, and "Download with Chrome instead" runs out (code review cards 118, 154)
+
+- **Nothing from a private window (118).** "Never incognito" held only for clicked downloads. With the extension allowed in private windows, "Download with Accipio" in the right-click menu and the popup's button still sent the private page's link to Accipio, which kept it in its list, with the cookies of your normal profile. Both now do nothing in a private window; the popup says why.
+- **"Download with Chrome instead" (154)** is now remembered in the browser's session storage for 30 seconds. Before, it was kept only in the extension's memory and never ran out: a link that never became a download (a 404, a page that opened in the tab) was left to Chrome the next time you clicked it, hours later; and when the browser stopped the extension's worker in between, Accipio took a download you had given to Chrome.
+- Extension 0.1.7 (Chrome, Edge and the others load it from the folder as before). The Firefox file has to be signed again before this build can be pushed.
+
 ## 2026-11-28#08 -- The browser's key file, once more (follow-up to code review card 150)
 
 - **Two starts at once on Windows (150).** The one that lost the race to write the key could find the winner's file refusing to open for a moment, just after it was put in place, and stop with "Permission denied". It now tries again for up to a second. Found when card 150's test of eight starts at once failed once in the pre-push run.

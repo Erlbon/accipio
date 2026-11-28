@@ -15,8 +15,36 @@
 
 import { BROWSER, HOST, cookieHeader, isTakeable, send, userAgent } from "./common.js";
 
-// links Chrome should download itself: "Download with Chrome instead", or a fallback
-const passThrough = new Set();
+// Links the browser should download itself ("Download with Chrome instead"), as {url: until when} in session storage
+// (code review card 154): kept when the service worker is stopped in between, and forgotten after PASS_FOR, so a
+// link that never became a download (a 404, opened in the tab) is not left to Chrome hours later.
+const PASS = "pass-through";
+export const PASS_FOR = 30 * 1000;
+
+async function passList() {
+  const { [PASS]: list = {} } = await chrome.storage.session.get(PASS);
+  const now = Date.now();
+  return Object.fromEntries(Object.entries(list).filter(([, until]) => until > now));
+}
+
+async function passLater(url) {
+  const list = await passList();
+  list[url] = Date.now() + PASS_FOR;
+  await chrome.storage.session.set({ [PASS]: list });
+}
+
+// Whether one of these links was given to the browser; it is forgotten then (one download per click).
+async function passNow(...urls) {
+  const list = await passList();
+  const found = urls.filter((url) => url && url in list);
+  for (const url of found) delete list[url];
+  await chrome.storage.session.set({ [PASS]: list });
+  return found.length > 0;
+}
+
+// Never anything from a private window (code review card 118): its link would be kept in Accipio's list, and the
+// cookies sent along would be the normal profile's, which the private window deliberately does not have.
+const PRIVATE = "Accipio is not used in private windows.";
 
 async function takeoverOn() {
   const { takeover = true } = await chrome.storage.local.get("takeover");
@@ -93,7 +121,7 @@ async function decide(item) {
     if (builtInPage(url) && (await takeoverOn())) await fileLater(item);
     return false;
   }
-  if (passThrough.delete(url) || passThrough.delete(item.url)) {
+  if (await passNow(url, item.url)) {
     leftToChrome(item, `Download with ${BROWSER} instead`);
     return false;
   }
@@ -160,9 +188,13 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  const page = info.pageUrl || (tab && tab.url) || "";
+  if (!tab || tab.incognito) {
+    console.warn(PRIVATE);            // the private window's own download (its normal right-click) still works
+    return;
+  }
+  const page = info.pageUrl || tab.url || "";
   if (info.menuItemId === "accipio-chrome") {
-    passThrough.add(info.linkUrl);
+    await passLater(info.linkUrl);    // before the download starts, or decide() would not know yet
     chrome.downloads.download({ url: info.linkUrl });
     return;
   }
@@ -177,7 +209,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // the popup asks through messages, so cookies and native messaging stay in one place
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type === "grab-page") {
-    offer(message.url, message.url).then(respond);
+    // the popup names its tab; a private one, or one that cannot be looked up, is refused (card 118)
+    chrome.tabs.get(message.tabId)
+      .then((tab) => (tab && !tab.incognito ? offer(message.url, message.url) : { ok: false, error: PRIVATE }),
+            () => ({ ok: false, error: "the page's tab could not be found" }))
+      .then(respond);
     return true;
   }
   if (message.type === "ping") {
