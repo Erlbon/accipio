@@ -44,6 +44,15 @@ def key(folder: str) -> bytes:
     return data
 
 
+class NotRunning(OSError):
+    """Nothing listens: no Accipio runs (code review card 134: only then may one be started)."""
+
+
+class NoAnswer(OSError):
+    """Something listens but gave no answer in time: an Accipio is there, busy or still starting. A message such as
+    ``add`` may have reached it, so it is never sent again (card 134)."""
+
+
 def send(folder: str, message: Dict, timeout: float = TIMEOUT) -> Dict:
     """Send one message to the running Accipio and return its answer. Raises OSError when none is running,
     or when it does not answer within ``timeout`` seconds (the exchange runs on a thread of its own, because
@@ -63,10 +72,12 @@ def send(folder: str, message: Dict, timeout: float = TIMEOUT) -> Dict:
     worker.start()
     worker.join(timeout)
     if worker.is_alive():
-        raise OSError(f"Accipio did not answer within {timeout:.0f} seconds")
+        raise NoAnswer(f"Accipio did not answer within {timeout:.0f} seconds")
     error = result.get("error")
+    if isinstance(error, (FileNotFoundError, ConnectionRefusedError)):
+        raise NotRunning(f"Accipio is not running: {error}") from None
     if isinstance(error, (EOFError, OSError, AuthenticationError)):
-        raise OSError(f"Accipio did not answer: {error}") from None
+        raise NoAnswer(f"Accipio did not answer: {error}") from None
     if error is not None:
         raise error
     return result["reply"]

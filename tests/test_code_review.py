@@ -45,6 +45,12 @@ class _Seen(http.server.BaseHTTPRequestHandler):
     do_GET = _answer
     do_HEAD = _answer
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass                                 # aria2 hung up after the redirect: not a test failure
+
 
 @pytest.fixture
 def two_sites():
@@ -225,3 +231,297 @@ def test_132_any_other_failure_in_the_check_is_an_error_row(world):
     q.prober = broken
     row = q.store.get(q.add("https://x.org/a.zip"))
     assert row.state == ERROR and "could not be checked" in row.error
+
+
+# ---- 125, 126, 135: settings and rules files that cannot be read ------------------------------------------
+
+@pytest.fixture
+def nothing_held():
+    from accipio.core import settings
+    settings.HELD.clear()
+    yield settings
+    settings.HELD.clear()
+
+
+def _locked_open(monkeypatch, settings, ending):
+    """open() refuses to read a file whose name ends so, as when a scanner holds it."""
+    real_open = open
+
+    def locked(path, *args, **kwargs):
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if str(path).endswith(ending) and "r" in mode:
+            raise PermissionError(13, "held by a scanner")
+        return real_open(path, *args, **kwargs)
+    monkeypatch.setattr("builtins.open", locked)
+    monkeypatch.setattr(settings, "RETRY_PAUSE", 0)
+
+
+def test_125_a_rules_file_that_cannot_be_opened_is_left_alone_and_never_saved_over(tmp_path, monkeypatch, nothing_held):
+    from accipio.core import rules
+    settings = nothing_held
+    folder = str(tmp_path)
+    settings.save_rules(folder, [rules.Rule("Mine")], rules.default_library())
+    good = (tmp_path / "rules.json").read_text(encoding="utf-8")
+    _locked_open(monkeypatch, settings, "rules.json")
+    assert settings.load_rules(folder) == []
+    monkeypatch.undo()
+    assert settings.save_rules(folder, [], rules.default_library()) is False
+    assert (tmp_path / "rules.json").read_text(encoding="utf-8") == good
+    assert not list(tmp_path.glob("rules.json.broken*"))
+
+
+def test_125_a_damaged_rules_file_is_set_aside_under_a_name_of_its_own(tmp_path, nothing_held):
+    settings = nothing_held
+    (tmp_path / "rules.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "rules.json.broken").write_text("older", encoding="utf-8")
+    assert settings.load_rules(str(tmp_path)) == []
+    aside = list(tmp_path.glob("rules.json.broken-*"))
+    assert len(aside) == 1 and aside[0].read_text(encoding="utf-8") == "{not json"
+    assert (tmp_path / "rules.json.broken").read_text(encoding="utf-8") == "older"
+
+
+def test_126_a_damaged_settings_file_is_set_aside_and_a_locked_one_never_overwritten(tmp_path, monkeypatch,
+                                                                                       nothing_held):
+    settings = nothing_held
+    (tmp_path / "settings.json").write_text("[1, 2]", encoding="utf-8")
+    assert settings.load_settings(str(tmp_path)) == settings.Settings()
+    assert len(list(tmp_path.glob("settings.json.broken-*"))) == 1
+    settings.save_settings(str(tmp_path), settings.Settings(base_folder=str(tmp_path / "D")))
+    good = (tmp_path / "settings.json").read_text(encoding="utf-8")
+    _locked_open(monkeypatch, settings, "settings.json")
+    settings.load_settings(str(tmp_path))
+    monkeypatch.undo()
+    assert settings.save_settings(str(tmp_path), settings.Settings()) is False
+    assert (tmp_path / "settings.json").read_text(encoding="utf-8") == good
+
+
+@pytest.mark.parametrize("text", ['{"rules": ["x"]}', '["x"]', '{"rules": [], "folders": ["x"]}',
+                                  '{"rules": [{"name": "a", "conditions": ["x"]}]}'])
+def test_135_a_rules_file_of_the_wrong_shape_is_set_aside_not_a_crash(tmp_path, text, nothing_held):
+    settings = nothing_held
+    (tmp_path / "rules.json").write_text(text, encoding="utf-8")
+    assert settings.load_library(str(tmp_path)) is not None
+    assert settings.load_rules(str(tmp_path)) == []
+    assert len(list(tmp_path.glob("rules.json.broken-*"))) == 1
+
+
+def test_135_importing_a_file_of_the_wrong_shape_says_so(tmp_path):
+    from accipio.core import settings
+    path = tmp_path / "theirs.json"
+    path.write_text('{"rules": ["x"]}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        settings.import_rules(str(path))
+
+
+# ---- 130, 138: patterns that cannot be read never stop a download -----------------------------------------
+
+def _download(name="report.pdf"):
+    import datetime
+    from accipio.core.rules import Download
+    return Download(url="https://x.org/" + name, filename=name, when=datetime.datetime(2026, 11, 28, 10, 0))
+
+
+@pytest.mark.parametrize("pattern", ["*.pdf", "(", "a{99999999999}"])
+def test_130_138_a_bad_regex_in_a_condition_is_no_match(tmp_path, pattern):
+    from accipio.core import rules
+    rule = rules.Rule("Bad", [rules.Condition("name", [pattern], regex=True)], target="Default")
+    placement = rules.place([rule], _download(), str(tmp_path), rules.default_library())
+    assert placement.rule_numbers == ""
+    assert any("is not a regular expression" in p for p in rules.validate(rule, rules.default_library()))
+
+
+def test_138_a_huge_repeat_in_a_rename_line_or_filter_is_skipped(tmp_path):
+    from accipio.core import rules
+    rule = rules.Rule("R", target="Default", renames=[rules.Rename("a{99999999999}", "x.pdf"),
+                                                      rules.Rename(".*", "{name|cut:b{99999999999}}.{ext}")])
+    placement = rules.place([rule], _download(), str(tmp_path), rules.default_library())
+    assert placement.filename == "report.pdf"
+    assert rules.validate(rule, rules.default_library())
+
+
+def test_138_a_superscript_digit_in_a_time_rule_is_a_cron_error():
+    from accipio.core import cron
+    for text in ("² * * * *", "*/² * * * *"):
+        with pytest.raises(cron.CronError):
+            cron.parse(text)
+
+
+# ---- 131: one failed move does not stop the others ---------------------------------------------------------
+
+def test_131_a_move_that_fails_after_sniffing_keeps_the_file_and_the_rest_go_on(world, monkeypatch):
+    import shutil
+    q, engine, prober, base, _ = world
+    prober.serve("https://x.org/download", "download")
+    prober.serve("https://x.org/b.epub", "b.epub", "application/epub+zip")
+    first = q.store.get(q.add("https://x.org/download"))
+    second = q.store.get(q.add("https://x.org/b.epub"))
+    engine.finish(first.gid, b"%PDF-1.7 hello")
+    engine.finish(second.gid, b"PK")
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "the drive is read-only")
+    monkeypatch.setattr(shutil, "move", refuse)
+    q.refresh()
+    one, two = q.store.get(first.id), q.store.get(second.id)
+    assert one.state == COMPLETE and one.filename == "download" and "could not be moved" in one.why
+    assert os.path.isfile(one.path)
+    assert two.state == COMPLETE
+
+
+def test_131_a_row_that_raises_in_refresh_does_not_stop_the_next(world, monkeypatch):
+    q, engine, prober, base, _ = world
+    prober.serve("https://x.org/a.epub", "a.epub")
+    prober.serve("https://x.org/b.epub", "b.epub")
+    a = q.store.get(q.add("https://x.org/a.epub"))
+    b = q.store.get(q.add("https://x.org/b.epub"))
+    engine.finish(a.gid)
+    engine.finish(b.gid)
+    real = q._finish
+
+    def finish(row, status):
+        if row.id == a.id:
+            raise OSError("odd")
+        return real(row, status)
+    monkeypatch.setattr(q, "_finish", finish)
+    q.refresh()
+    assert q.store.get(b.id).state == COMPLETE and q.store.get(a.id).state == ACTIVE
+
+
+# ---- 133: a dead aria2 is started again ---------------------------------------------------------------------
+
+class _DyingEngine(FakeEngine):
+    """Stands in for an aria2 whose program can die and be started again (its session brings back its jobs)."""
+
+    def __init__(self):
+        super().__init__()
+        self.dead = False
+        self.revived = 0
+
+    def all(self):
+        if self.dead:
+            raise aria2.Aria2Error("aria2c is not running")
+        return super().all()
+
+    def alive(self):
+        return not self.dead
+
+    def revive(self):
+        self.dead = False
+        self.revived += 1
+
+
+def test_133_a_dead_engine_is_started_again_and_lost_rows_become_errors(tmp_path):
+    from accipio.core.queue import Queue
+    from accipio.core.store import Store
+    from tests import samples
+    engine, prober = _DyingEngine(), FakeProber()
+    q = Queue(Store(str(tmp_path / "q.db")), engine, samples.sorting_rules, str(tmp_path / "D"), prober=prober,
+              clock=lambda: TUE_1014, library_set=samples.sorting_library)
+    prober.serve("https://x.org/a.epub", "a.epub")
+    prober.serve("https://x.org/b.epub", "b.epub")
+    kept = q.store.get(q.add("https://x.org/a.epub"))
+    lost = q.store.get(q.add("https://x.org/b.epub"))
+    engine.dead = True
+    del engine.jobs[lost.gid]                       # not in the session file yet
+    q.refresh()
+    assert engine.revived == 1
+    assert q.store.get(kept.id).state == ACTIVE
+    assert q.store.get(lost.id).state == ERROR and "Retry" in q.store.get(lost.id).error
+
+
+def test_133_an_engine_that_does_not_answer_is_reported_after_the_other_rows(world):
+    q, engine, prober, base, _ = world
+
+    def broken():
+        raise OSError("refused")
+    engine.all = broken
+    with pytest.raises(OSError):
+        q.refresh()
+
+
+@needs_aria2
+def test_133_a_killed_aria2c_comes_back_with_its_downloads(tmp_path, web):
+    engine = aria2.Aria2(ARIA2C, str(tmp_path / "state" / "session.txt")).start()
+    try:
+        gid = engine.add(web + "/slow.bin", str(tmp_path), "s.bin", paused=True)
+        engine.save_session()
+        engine.process.kill()
+        engine.process.wait(5)
+        with pytest.raises(aria2.Aria2Error):
+            engine.all()
+        engine.revive()
+        assert gid in [s.gid for s in engine.all()]
+    finally:
+        engine.kill()
+
+
+# ---- 134: one Accipio per config folder ---------------------------------------------------------------------
+
+def test_134_the_lock_is_held_once_per_folder(tmp_path):
+    from accipio.core import instance
+    first = instance.acquire(str(tmp_path))
+    try:
+        assert first is not None and instance.acquire(str(tmp_path)) is None
+        other = instance.acquire(str(tmp_path / "other"))
+        assert other is not None
+        other.release()
+    finally:
+        first.release()
+    again = instance.acquire(str(tmp_path))
+    assert again is not None
+    again.release()
+
+
+def test_134_the_host_never_starts_a_second_accipio_or_resends_after_a_slow_answer(tmp_path, monkeypatch):
+    from accipio import native_host
+    from accipio.core import ipc
+    sent, launched = [], []
+
+    def slow(folder, message, timeout=ipc.TIMEOUT):
+        sent.append(message)
+        raise ipc.NoAnswer("Accipio did not answer within 10 seconds")
+    monkeypatch.setattr(ipc, "send", slow)
+    reply = native_host.relay({"type": "add", "url": "https://a.org/f"}, str(tmp_path), launch=lambda: launched.append(1))
+    assert reply["ok"] is False and not launched and len(sent) == 1
+
+
+def test_134_nothing_listening_is_not_running(tmp_path):
+    from accipio.core import ipc
+    with pytest.raises(ipc.NotRunning):
+        ipc.send(str(tmp_path), {"type": "ping"}, timeout=2)
+
+
+# ---- 136: the Add box and series patterns -------------------------------------------------------------------
+
+def test_136_a_step_of_0_is_a_pattern_error_and_huge_ranges_are_counted_not_listed():
+    from accipio.core import ranges
+    with pytest.raises(ranges.PatternError):
+        ranges.count("https://x.org/p[1-10:0].jpg")
+    started = time.monotonic()
+    assert ranges.count("https://x.org/p[1-9999999999].jpg") == 9999999999
+    assert time.monotonic() - started < 1
+    for link in ("https://x.org/p[1-10:3].jpg", "https://x.org/p[20-1:4].jpg", "https://x.org/[a-e][Z-X]{a,b}.jpg",
+                 "https://x.org/s[01-03]/e[1-12].mkv"):
+        assert ranges.count(link) == len(ranges.expand(link))
+
+
+# ---- 137: a second yt-dlp update keeps the one in use --------------------------------------------------------
+
+def test_137_a_second_update_keeps_the_folder_of_the_version_in_use(tmp_path, monkeypatch):
+    from accipio.core import ytdlp_update as up
+    from tests.test_ytdlp_update import FakePyPI
+    pypi = FakePyPI("2026.10.30")
+    up.install(str(tmp_path), up.latest_release(pypi), fetch=pypi)
+    monkeypatch.setattr(up, "RUNNING_VERSION", "2026.10.30")          # what activate() set at start
+    pypi = FakePyPI("2026.11.2")
+    up.install(str(tmp_path), up.latest_release(pypi), fetch=pypi)
+    assert sorted(os.listdir(tmp_path / "yt-dlp")) == ["2026.10.30", "2026.11.2", "current.txt"]
+
+
+# ---- 123: never a relative folder -------------------------------------------------------------------------------
+
+def test_123_a_folder_that_is_not_a_full_path_fails_the_row_instead_of_starting(world):
+    q, engine, prober, base, _ = world
+    prober.serve("https://x.org/a.zip", "a.zip")
+    row = q.store.get(q.add("https://x.org/a.zip", folder="Comics"))
+    assert row.state == ERROR and "not a full path" in row.error and not engine.jobs

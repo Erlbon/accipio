@@ -62,19 +62,25 @@ def relay(message: Dict, folder: str, launch: Callable[[], None] = launch_app, w
     browser saved itself when Settings say to leave those alone)."""
     try:
         return ipc.send(folder, message)
-    except OSError:
+    except ipc.NotRunning:
         if message.get("type") in ("ping", "seen"):
             return {"ok": False, "error": "Accipio is not running"}
         if message.get("type") == "file" and not settings.load_settings(folder).file_browser_saves:
             return {"ok": True, "filed": False}       # switched off in Settings: nothing to start Accipio for
+    except OSError as error:
+        # Card 134: an Accipio is there but slow (or still starting). Never start a second one, and never send the
+        # message again: an "add" may have arrived, and a second one would queue the download twice.
+        return {"ok": False, "error": str(error)}
     launch()
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         sleep(0.25)
         try:
             return ipc.send(folder, message)
-        except OSError:
-            continue
+        except ipc.NotRunning:
+            continue                                  # not listening yet
+        except OSError as error:
+            return {"ok": False, "error": str(error)}
     return {"ok": False, "error": f"Accipio did not start within {wait:.0f} seconds"}
 
 

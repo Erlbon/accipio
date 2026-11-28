@@ -863,7 +863,7 @@ class RulesDialog(QDialog):
                                                 (self.sites_tab, "Site Groups"), (rules_page, "Rules"),
                                                 (self.archives_tab, "Archives")), 1):
             self.tabs.addTab(style.plain_page(tab), f"{number} · {title}")      # one background for all five
-        self._pages = {"places": self.places_tab, "archives": self.archives_tab}
+        self._pages = {"places": self.places_tab, "archives": self.archives_tab, "rules": rules_page}
         self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs, 1)
         split = QSplitter()
@@ -941,6 +941,11 @@ class RulesDialog(QDialog):
         bottom.addWidget(export)
         bottom.addWidget(load)
         bottom.addStretch(1)
+        self.refusal = QLabel()                          # why OK did not close the window (cards 123, 130)
+        self.refusal.setWordWrap(True)
+        self.refusal.setStyleSheet("color: #c62828;")
+        self.refusal.hide()
+        bottom.addWidget(self.refusal, 3)
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
@@ -955,6 +960,31 @@ class RulesDialog(QDialog):
         for tab in (self.places_tab, self.groups_tab, self.sites_tab):
             tab.refresh()                                # "used by", now that the rules are in
         self.update_test()
+
+    def blocking_problem(self) -> str:
+        """What must be put right before OK saves (code review cards 123 and 130), or "". A regular expression that
+        cannot be read, or a Default folder that is not a full path (aria2 would put files inside the program's own
+        folder). Other problems in a rule only stop that rule from fitting, so they do not hold up OK."""
+        if not os.path.isabs(self.result_base_folder()):
+            self.show_tab("places")
+            self.places_tab.list.setCurrentRow(0)
+            return "Give Default a full path, such as D:\\Downloads."
+        library = self.result_library()
+        for number, rule in enumerate(self.result_rules(), 1):
+            bad = [p for p in rules.validate(rule, library) if "is not a regular expression" in p]
+            if bad:
+                self.show_tab("rules")
+                self.list.setCurrentRow(number - 1)
+                return f"Rule {number} ({rule.name}): {bad[0]}"
+        return ""
+
+    def accept(self):
+        problem = self.blocking_problem()
+        if problem:
+            self.refusal.setText(problem)
+            self.refusal.show()
+            return
+        super().accept()
 
     def show_tab(self, name: str) -> None:
         """Open on "places" or "archives" instead of the Rules tab (the signposts in Settings)."""

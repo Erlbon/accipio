@@ -236,6 +236,23 @@ class Aria2:
                 self.process.kill()
                 self.process.wait(5)
 
+    MAX_REVIVES = 3             # starts after aria2c died, per session of Accipio (card 133)
+
+    def alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def revive(self) -> None:
+        """aria2c is gone (a crash, an antivirus, Task Manager): start it again on the same session file, which brings
+        back the downloads it had saved, under their ids. Raises Aria2Error after MAX_REVIVES."""
+        if self.alive():
+            return
+        self.revives = getattr(self, "revives", 0) + 1
+        if self.revives > self.MAX_REVIVES:
+            raise Aria2Error("aria2c keeps stopping; restart Accipio")
+        debug_log.note("aria2 restarted", times=self.revives,
+                       exit_code=self.process.returncode if self.process else None)
+        self.start()
+
     def kill(self) -> None:
         """Stop at once (tests, or an app that must quit now): the session is saved first when aria2 answers."""
         if not self.process or self.process.poll() is not None:
@@ -293,6 +310,11 @@ class Aria2:
                 reply = json.load(error)
             except ValueError:
                 raise Aria2Error(f"aria2 answered {error.code} to {method}") from None
+        except OSError as error:
+            if self.process is not None and self.process.poll() is not None:        # card 133: it is gone
+                raise Aria2Error(f"aria2c is not running (it stopped with exit code "
+                                 f"{self.process.returncode})") from error
+            raise
         if "error" in reply:
             raise Aria2Error(reply["error"].get("message", f"aria2 refused {method}"))
         return reply.get("result")
@@ -403,6 +425,7 @@ class Aria2:
         options = {}
         if max_downloads is not None:
             options["max-concurrent-downloads"] = str(max_downloads)
+            self.max_downloads = max_downloads            # kept for a restart (revive)
         if speed_limit is not None:
             options["max-overall-download-limit"] = str(speed_limit)
         if options:

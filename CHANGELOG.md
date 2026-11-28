@@ -2,6 +2,17 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#03 -- Fewer ways to stop or crash Accipio (code review cards 123, 125, 126, 130, 131, 133, 134, 135, 136, 137, 138)
+
+- **A regular expression that cannot be read no longer stops downloads (130, 138).** A Name or Video condition with "Regular expression" ticked and `*.pdf` or `(` in it, a rename line with `a{99999999999}`, or a time rule with `²` in it simply does not fit now. Before, every download that reached such a rule failed. The Rules window also refuses OK while a rule has such an expression, says which rule, and selects it.
+- **One file that cannot be moved no longer freezes the list (131).** When a finished download turns out to be another type and its new folder cannot be reached (a drive gone, a file held), it stays where it is and Why Here? says so. Any trouble with one download no longer stops the others from updating.
+- **If aria2 stops (a crash, an antivirus, Task Manager), Accipio starts it again (133)**, and the downloads it had saved come back. A download it had not saved yet becomes an error you can retry, instead of freezing. Video downloads keep updating meanwhile.
+- **Only one Accipio runs (134).** Two browser clicks while Accipio was starting could start two copies on the same list. A second copy now waits for the first and brings it to the front. When Accipio is slow to answer the browser, the download is no longer sent a second time.
+- **Settings and rules files (125, 126, 135).** If rules.json or settings.json cannot be opened at start (an antivirus scan, say), Accipio tries again, and otherwise starts on the defaults without touching the file and without saving over it later; the status bar says so if you change something. A file that really is damaged, or has the wrong shape, is kept beside it as `rules.json.broken-<date>-<time>` (before: an older `.broken` was overwritten, and a wrong shape stopped Accipio from opening). Importing such a file says what is wrong.
+- **A relative folder (123).** "Put all in" in the Add box now reads `%default%\Comics` and a plain `Comics` as folders under Default, as a rule's folder does; before, `Comics` meant a folder inside Accipio's program folder. The Rules window refuses OK while Default is not a full path, and a download whose folder is still not a full path fails with the reason instead of starting.
+- **The Add box (136):** a series with a step of 0 (`[1-10:0]`) shows a message instead of a crash, and a huge range is counted at once before the "this makes N links" question, instead of freezing first.
+- **Updating yt-dlp twice in one session (137)** no longer deletes the copy in use, which broke YouTube downloads until a restart. The old copy is removed at the next start.
+
 ## 2026-11-28#02 -- No torrent behind your back, no cookies to another site (code review cards 116, 117, 120, 132)
 
 - **A link to a .torrent or .metalink file now only saves that file (116).** Before, aria2 then started downloading and seeding the torrent's content by itself, in the background, where the list never showed it. aria2 is now told not to follow such files, and its DHT, peer exchange and local peer discovery are off.

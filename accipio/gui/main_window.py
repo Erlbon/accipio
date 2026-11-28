@@ -998,7 +998,9 @@ class MainWindow(QMainWindow):
         self.services.rules = new_rules
         if library is not None:
             self.services._holder["library"] = library
-        settings_mod.save_rules(self.services.folder, new_rules, self.services._holder["library"])
+        if not settings_mod.save_rules(self.services.folder, new_rules, self.services._holder["library"]):
+            self.statusBar().showMessage(settings_mod.HELD_MESSAGE.format(name="rules.json"), 15000)
+            return
         self.statusBar().showMessage("Rules saved. They apply to downloads added from now on.", 5000)
 
     def _show_rules_dialog(self, dialog) -> bool:
@@ -1050,7 +1052,8 @@ class MainWindow(QMainWindow):
 
     def apply_settings(self, new: settings_mod.Settings) -> None:
         self.services.settings = new
-        settings_mod.save_settings(self.services.folder, new)
+        if not settings_mod.save_settings(self.services.folder, new):
+            self.statusBar().showMessage(settings_mod.HELD_MESSAGE.format(name="settings.json"), 15000)
         self.queue.base_folder = new.base_folder
         self.model.base_folder = new.base_folder
         self.queue.clear_finished_how, self.queue.clear_after_minutes = new.clear_finished, new.clear_after_minutes

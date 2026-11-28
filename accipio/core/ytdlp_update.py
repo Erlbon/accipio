@@ -128,15 +128,19 @@ def installed_version(folder: str) -> Optional[str]:
     return version if version and os.path.isdir(os.path.join(root, version)) else None
 
 
+RUNNING_VERSION: Optional[str] = None    # the updated version this process runs (set by activate); never deleted (card 137)
+
+
 def _tidy(root: str, keep: Optional[str]) -> None:
-    """Delete every version folder but ``keep`` (and with no ``keep``, ``current.txt`` too). Best effort."""
+    """Delete every version folder but ``keep`` and the one in use (with no ``keep``, ``current.txt`` too). The one
+    in use stays: yt-dlp-ejs reads its files from that folder when a YouTube challenge comes up. Best effort."""
     try:
         names = os.listdir(root)
     except OSError:
         return
     for name in names:
         path = os.path.join(root, name)
-        if os.path.isdir(path) and name != keep:
+        if os.path.isdir(path) and name not in (keep, RUNNING_VERSION):
             shutil.rmtree(path, ignore_errors=True)
     if keep is None:
         try:
@@ -215,6 +219,9 @@ def activate(folder: str, bundled=_NOT_GIVEN) -> Optional[str]:
             _tidy(root, keep=None)
             return None
         sys.path.insert(0, os.path.join(root, version))
+        global RUNNING_VERSION
+        RUNNING_VERSION = version
+        _tidy(root, keep=version)                 # what an update left beside it in the last session
         return version
     except Exception:
         return None

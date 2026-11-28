@@ -291,6 +291,15 @@ class Queue:
             return url, dict(headers)
         return final_url, probe.without_credentials(headers)
 
+    def _not_a_full_path(self, row_id: int, folder: str) -> bool:
+        """Card 123: an engine given a relative folder saves inside its own working folder (the program's folder for
+        the exe, which an update deletes). Such a row fails with the reason instead of starting."""
+        if os.path.isabs(folder):
+            return False
+        self.store.update(row_id, state=ERROR, error=f"The folder {folder!r} is not a full path (such as "
+                                                     "D:\\Downloads). Set the Default folder in Rules > Folders.")
+        return True
+
     @staticmethod
     def _whence(row: Row) -> str:
         """For "why here?" on the collector: who sent it."""
@@ -355,6 +364,8 @@ class Queue:
             why += f" Folder chosen by hand: {target}."
         debug_log.note("placed", row=row_id, rules=placement.rule_numbers or "none", folder=target, filename=name,
                        archive_choice=placement.unpack or "none", by_hand=bool(folder), why=why)
+        if self._not_a_full_path(row_id, target):
+            return
         url, headers = self.engine_link(row.url, found.url, row.headers)
         try:
             gid = self.engine.add(url, target, name, headers=[f"{k}: {v}" for k, v in headers.items()])
@@ -403,6 +414,8 @@ class Queue:
         why = placement.why() + (f" {here}" if here else "") + self._whence(row) \
             + (f" Folder chosen by hand: {target}." if folder else "")
         self.store.update(row_id, source="video", video=found.fields)
+        if self._not_a_full_path(row_id, target):
+            return
         try:
             gid = self.engines["video"].add(row.url, target, name, headers=[f"{k}: {v}" for k, v in row.headers.items()])
         except Exception as error:
@@ -473,27 +486,72 @@ class Queue:
 
     def refresh(self) -> List[Row]:
         """Bring every running row up to date from the engine. Returns the rows that changed."""
-        statuses = {source: {s.gid: s for s in engine.all()} for source, engine in self.engines.items() if engine}
+        # Card 133: each engine is asked on its own, so a dead aria2 does not freeze the video rows; the rows of an
+        # engine that did not answer are left as they are this tick.
+        statuses: Dict[str, Dict[str, aria2.Status]] = {}
+        for source, engine in self.engines.items():
+            if not engine:
+                continue
+            try:
+                statuses[source] = {s.gid: s for s in engine.all()}
+            except Exception as error:
+                self._engine_trouble(source, error)
         changed = []
         for row in self.store.rows((ACTIVE, PAUSED)):
-            status = statuses.get(row.source if row.source in statuses else "direct", {}).get(row.gid)
+            source = row.source if row.source in self.engines else "direct"
+            if source not in statuses:
+                continue
+            status = statuses[source].get(row.gid)
             if status is None:
                 continue
             self.speeds[row.id] = status.speed
-            if status.state == "complete":
-                self._finish(row, status)
-            elif status.state == "error":
-                self._failed(row, status)
-            else:
-                state = PAUSED if status.state == "paused" else ACTIVE
-                if (state, status.done, status.total) == (row.state, row.done, row.total):
-                    continue
-                self.store.update(row.id, state=state, done=status.done, total=status.total or row.total)
+            try:
+                if status.state == "complete":
+                    self._finish(row, status)
+                elif status.state == "error":
+                    self._failed(row, status)
+                else:
+                    state = PAUSED if status.state == "paused" else ACTIVE
+                    if (state, status.done, status.total) == (row.state, row.done, row.total):
+                        continue
+                    self.store.update(row.id, state=state, done=status.done, total=status.total or row.total)
+            except Exception as error:                    # card 131: one row's trouble never stops the others
+                debug_log.note("refresh of a row failed", row=row.id, error=f"{type(error).__name__}: {error}")
+                continue
             changed.append(self.store.get(row.id))
-        self._share_speed()
+        try:
+            self._share_speed()
+        except Exception as error:
+            debug_log.note("speed limit not sent", error=str(error))
         self.tidy()
         self.link_tick()
+        if self._trouble:
+            trouble, self._trouble = self._trouble, None
+            raise trouble                                 # after every other row: the window shows the problem
         return changed
+
+    _trouble: Optional[BaseException] = None
+
+    def _engine_trouble(self, source: str, error: BaseException) -> None:
+        """An engine did not answer the tick's question (card 133). When its program has stopped, it is started once
+        more (aria2's session file brings its downloads back); rows it then does not know become errors that can be
+        retried, instead of staying frozen. Otherwise the problem is raised at the end of the tick."""
+        engine = self.engines[source]
+        debug_log.note("engine did not answer", engine=source, error=f"{type(error).__name__}: {error}")
+        if hasattr(engine, "revive") and not engine.alive():
+            try:
+                engine.revive()
+                known = {s.gid for s in engine.all()}
+            except Exception as again:
+                self._trouble = self._trouble or again
+                return
+            self._shares.pop(source, None)                # the new aria2c has no speed limit yet
+            for row in self.store.rows((ACTIVE, PAUSED)):
+                if (row.source if row.source in self.engines else "direct") == source and row.gid not in known:
+                    self.store.update(row.id, state=ERROR, error="The download engine stopped and lost this download. "
+                                                                 "Retry to start it again.")
+            return
+        self._trouble = self._trouble or error
 
     def _share_speed(self) -> None:
         """Give each engine its part of the one total limit; sent only when a part changes."""
@@ -531,12 +589,18 @@ class Queue:
                 placement = self._place(d, local_only=True)       # the file is on this PC: it stays on it
                 target = folder if row.pinned else placement.folder
                 final = rules.free_name(target, placement.filename, self.exists)
-                os.makedirs(target, exist_ok=True)
-                shutil.move(row.path, os.path.join(target, final))
-                folder, name = target, final
-                why += f" After the download the content turned out to be {real.upper()}, so it became {final}: {placement.why()}"
-                if not row.pinned:
-                    numbers, names = placement.rule_numbers, placement.rule_names
+                try:
+                    os.makedirs(target, exist_ok=True)
+                    shutil.move(row.path, os.path.join(target, final))
+                except OSError as error:                  # card 131: a drive gone, a file held: keep it where it is
+                    debug_log.note("sniff move failed", row=row.id, target=target, error=str(error))
+                    why += (f" After the download the content turned out to be {real.upper()}, but it could not be "
+                            f"moved to {os.path.join(target, final)} ({error}), so it stays here.")
+                else:
+                    folder, name = target, final
+                    why += f" After the download the content turned out to be {real.upper()}, so it became {final}: {placement.why()}"
+                    if not row.pinned:
+                        numbers, names = placement.rule_numbers, placement.rule_names
         zone.mark(os.path.join(folder, name), row.url, row.page_url)    # as Chrome does: SmartScreen warns
         self.store.update(row.id, state=COMPLETE, folder=folder, filename=name, why=why, rules=numbers, rule_names=names,
                           done=status.done, total=status.total, headers={}, error="",

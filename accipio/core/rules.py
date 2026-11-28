@@ -243,9 +243,21 @@ class Condition:
     exclude: List[str] = field(default_factory=list)
 
 
+REGEX_ERRORS = (re.error, OverflowError, RecursionError)   # what a typed or imported pattern can raise (cards 130, 138)
+
+
+def _search(pattern: str, text: str) -> bool:
+    """A user's regular expression; one that cannot be read is no match (validate() reports it), never an error that
+    stops every download reaching the rule (code review card 130)."""
+    try:
+        return re.search(pattern, text, re.IGNORECASE) is not None
+    except REGEX_ERRORS:
+        return False
+
+
 def _text_matches(patterns: List[str], text: str, regex: bool) -> bool:
     if regex:
-        return any(re.search(p, text, re.IGNORECASE) for p in patterns)
+        return any(_search(p, text) for p in patterns)
     lower = text.lower()
     return any(fnmatch.fnmatchcase(lower, p.lower()) for p in patterns)
 
@@ -555,7 +567,7 @@ def apply_filters(value: str, filters: List[Tuple[str, List[str]]]) -> str:
             continue                                       # validate() reports it; the rest still runs
         try:
             value = known[2](value, args)
-        except (re.error, IndexError):
+        except REGEX_ERRORS + (IndexError,):
             continue
     return value
 
@@ -639,7 +651,7 @@ def captures(rule: Rule, d: Download) -> Dict[str, str]:
         for pattern in (v for v in c.values if v.strip()):
             try:
                 m = re.search(pattern, text, re.IGNORECASE)
-            except re.error:
+            except REGEX_ERRORS:
                 continue
             if m:
                 found.update(_pieces(m))
@@ -652,7 +664,7 @@ def _group_names_of(patterns) -> set:
     for pattern in patterns:
         try:
             compiled = re.compile(pattern)
-        except re.error:
+        except REGEX_ERRORS:
             continue
         names.update(str(n) for n in range(1, compiled.groups + 1))
         names.update(compiled.groupindex)
@@ -677,7 +689,7 @@ def rename_by_lines(lines: List[Rename], filename: str, values: Dict[str, str]) 
             continue
         try:
             m = re.search(line.pattern, filename, re.IGNORECASE)
-        except re.error:
+        except REGEX_ERRORS:
             continue
         if m:
             return safe_part(expand(line.to, {**values, **_pieces(m)}), filename), number
@@ -809,7 +821,7 @@ def validate(rule: Rule, library: Optional[Library] = None) -> List[str]:
         else:
             try:
                 re.compile(line.pattern)
-            except re.error as error:
+            except REGEX_ERRORS as error:
                 found.append(f"{label}: {line.pattern!r} is not a regular expression ({error})")
         if not line.to.strip():
             found.append(f"{label}: give the new name")
@@ -837,7 +849,7 @@ def validate(rule: Rule, library: Optional[Library] = None) -> List[str]:
                 elif name in REGEX_FILTERS:
                     try:
                         re.compile(args[0])
-                    except re.error as error:
+                    except REGEX_ERRORS as error:
                         found.append(f"{label}: {name}: {args[0]!r} is not a regular expression ({error})")
                 elif name == "max" and not args[0].strip().isdigit():
                     found.append(f"{label}: max needs a number, not {args[0]!r}")
@@ -866,7 +878,7 @@ def validate(rule: Rule, library: Optional[Library] = None) -> List[str]:
             for v in c.values:
                 try:
                     re.compile(v)
-                except re.error as error:
+                except REGEX_ERRORS as error:
                     found.append(f"{where}: {v!r} is not a regular expression ({error})")
     return found
 

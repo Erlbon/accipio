@@ -16,10 +16,27 @@ import os
 import sys
 import time
 
-from accipio.core import aria2, browser, ipc, settings, ytdlp_update
+from accipio.core import aria2, browser, instance, ipc, settings, ytdlp_update
 from accipio.core.version import APP_NAME, APP_REPO_URL, APP_VERSION
 
 QUIT_WAIT = 30.0                               # seconds --quit waits for Accipio to finish stopping
+STARTING_WAIT = 20.0                           # seconds a second start waits for the first one's window
+_LOCKS: list = []                              # the single-instance lock, held for the life of the process
+
+
+def hand_to_the_starting_one(folder: str, wait: float = STARTING_WAIT) -> int:
+    """Another Accipio holds the lock but does not answer yet (it is starting): bring it to the front once it does,
+    and quit. Never a second window on the same queue (card 134)."""
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        try:
+            ipc.send(folder, {"type": "show"})
+            return 0
+        except ipc.NotRunning:
+            time.sleep(0.25)
+        except OSError:
+            return 0                           # it is there, only busy
+    return 0
 
 
 def start_minimized(argv) -> bool:
@@ -79,7 +96,11 @@ def main(argv=None) -> int:
     if ipc.is_running(folder):
         ipc.send(folder, {"type": "show"})
         return 0
-    ytdlp_update.activate(folder)              # before anything imports yt-dlp: an update made from Tools wins
+    held = instance.acquire(folder)            # card 134: another Accipio may be starting and not answer yet
+    if held is None:
+        return hand_to_the_starting_one(folder)
+    _LOCKS.append(held)
+    ytdlp_update.activate(folder)             # before anything imports yt-dlp: an update made from Tools wins
     try:
         browser.register(folder)
     except OSError:
