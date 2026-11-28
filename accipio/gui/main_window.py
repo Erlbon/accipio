@@ -86,6 +86,7 @@ class Bridge(QObject):
 
 
 TAKEOVER_WAIT = 8.0       # seconds a download Chrome hands over may take to check (under ipc.TIMEOUT, 10)
+CLOSE_WAIT = 3.0          # seconds closing gives the queue's running call before it goes on (card 161)
 OPEN = "&Open"            # the right-click menu says "Run setup.exe" for a finished program instead (92A)
 UPDATES_FILE = "accipio_updates.json"    # the family's update-check file (on/off, last check, skipped version)
 SETTINGS = "&Settings…"   # Accipio's own word, in the menu too (answer 113A); the family's menus say Preferences…
@@ -134,18 +135,43 @@ def open_services(folder: str, engine=None, prober=None, video_engine=None, vide
                    ask_playlists=current.ask_playlists)
     rule_list = settings_mod.load_rules(folder)
     store = Store(os.path.join(folder, "queue.db"))
-    if engine is None:
-        exe = aria2.find_aria2c()
-        if exe is None:
-            raise aria2.Aria2Error("aria2c was not found. Put aria2c.exe in an 'aria2' folder next to Accipio, "
-                                   "or run python tools/fetch_engines.py in a checkout.")
-        engine = aria2.Aria2(exe, os.path.join(folder, "aria2.session"), max_downloads=current.max_downloads,
-                             connections=current.connections).start()
-    if video_engine is None:
-        from accipio.core import video
-        video_engine = video.VideoEngine(video.find_ffmpeg(current.ffmpeg_path), max_downloads=current.max_downloads,
-                                         quality=current.video_quality)
-        video_prober = video_prober or video.make_prober(video_engine)
+    started = []                                       # card 160: what this call started is stopped again on a failure
+    try:
+        if engine is None:
+            exe = aria2.find_aria2c()
+            if exe is None:
+                raise aria2.Aria2Error("aria2c was not found. Put aria2c.exe in an 'aria2' folder next to Accipio, "
+                                       "or run python tools/fetch_engines.py in a checkout.")
+            engine = aria2.Aria2(exe, os.path.join(folder, "aria2.session"), max_downloads=current.max_downloads,
+                                 connections=current.connections).start()
+            started.append(engine)
+        if video_engine is None:
+            from accipio.core import video
+            video_engine = video.VideoEngine(video.find_ffmpeg(current.ffmpeg_path),
+                                             max_downloads=current.max_downloads, quality=current.video_quality)
+            started.append(video_engine)
+            video_prober = video_prober or video.make_prober(video_engine)
+        return _services(folder, current, rule_list, store, engine, prober, video_engine, video_prober, keys)
+    except BaseException:
+        close_services_quietly(store, started)
+        raise
+
+
+def close_services_quietly(store, engines) -> None:
+    """After a failed start: stop the engines (aria2 saves its session) and close the queue database, never raising,
+    so the start-up error is the one reported (code review card 160)."""
+    for engine in engines:
+        try:
+            engine.stop()
+        except Exception as error:                      # noqa: BLE001  the start-up error matters more
+            debug_log.note("stopping an engine after a failed start failed", error=str(error))
+    try:
+        store.close()
+    except Exception as error:                          # noqa: BLE001
+        debug_log.note("closing the queue after a failed start failed", error=str(error))
+
+
+def _services(folder, current, rule_list, store, engine, prober, video_engine, video_prober, keys) -> Services:
     library = settings_mod.load_library(folder)
     if rules.modernize(rule_list, library):            # older rules: named folders, first fit
         settings_mod.save_rules(folder, rule_list, library)
@@ -1201,24 +1227,49 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._hide_to_tray()
             return
+        # card 161: each step on its own, so one that fails (the pipe, the tray) never keeps aria2 from saving its
+        # session or the queue from being closed; the failure goes to the debug log
+        def step(what, call):
+            try:
+                call()
+            except Exception as error:                    # noqa: BLE001  closing goes on whatever happens
+                debug_log.note("closing: a step failed", step=what, error=f"{type(error).__name__}: {error}")
+
+        try:
+            step("window layout", self._save_layout)
+            step("timer", self.timer.stop)
+            step("link", self.link.stop)                  # before the worker goes: the listener hands work to it
+            if self.tray is not None:
+                step("tray", self.tray.hide)              # else Windows keeps a dead icon until the mouse passes
+            close = getattr(self.taskbar_button, "close", None)
+            if close:
+                step("taskbar button", close)
+            if self.ipc is not None:
+                step("pipe", self.ipc.stop)
+            step("checks", lambda: self.checker.shutdown(wait=False, cancel_futures=True))
+            step("worker", self._stop_worker)
+        finally:
+            for engine in (self.services.engine, getattr(self.services, "video_engine", None)):
+                stop = getattr(engine, "stop", None)
+                if stop:
+                    step("engine", stop)
+            step("queue database", self.services.store.close)
+            super().closeEvent(event)
+            QApplication.quit()                    # quit-on-last-window is off (see __init__)
+
+    def _save_layout(self) -> None:
         stored = self._layout_store()
         stored.setValue("window/geometry", self.saveGeometry())
         stored.setValue("window/header", self.table.horizontalHeader().saveState())
-        self.timer.stop()
-        self.link.stop()                                  # before the worker goes: the listener hands work to it
-        if self.tray is not None:
-            self.tray.hide()                              # else Windows keeps a dead icon until the mouse passes
-        close = getattr(self.taskbar_button, "close", None)
-        if close:
-            close()
-        if self.ipc is not None:
-            self.ipc.stop()
-        self.checker.shutdown(wait=False, cancel_futures=True)
-        self.worker.shutdown(wait=True, cancel_futures=True)
-        for engine in (self.services.engine, getattr(self.services, "video_engine", None)):
-            stop = getattr(engine, "stop", None)
-            if stop:
-                stop()
-        self.services.store.close()
-        super().closeEvent(event)
-        QApplication.quit()                        # quit-on-last-window is off (see __init__)
+
+    def _stop_worker(self) -> None:
+        """Drop what waits, and give what runs (a link check can take 15 s or more, a video's removal 10 s)
+        CLOSE_WAIT seconds, never longer: Exit should not freeze the window, and --quit gives up after 30 s.
+        Whatever is still running then is cut short by the engines stopping; a row caught checking is
+        "Accipio closed while checking this link" at the next start (card 161)."""
+        self.worker.shutdown(wait=False, cancel_futures=True)
+        deadline = time.monotonic() + CLOSE_WAIT
+        for thread in list(getattr(self.worker, "_threads", ())):
+            thread.join(max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                debug_log.note("closing: the queue's worker was still busy", seconds=CLOSE_WAIT)

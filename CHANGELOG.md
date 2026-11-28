@@ -2,6 +2,14 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#07 -- Five suspicions checked: three were real and are fixed (code review cards 159-163)
+
+- **A download that finished as you closed Accipio is finished (159).** aria2 leaves finished downloads out of its saved queue, so a file that completed after the last look became "The engine lost this download", and Retry fetched it again as "name (1)". Checked with real aria2: it happened. Now such a row is complete when its file is there, aria2's `.aria2` file beside it is not, and the size is the one the server gave.
+- **A failed start no longer leaves aria2 running (160).** When something went wrong after aria2 had started (a damaged queue, the window itself), aria2 kept running until it noticed Accipio was gone, without saving its queue the normal way. It is now stopped and the queue database closed before the error is shown.
+- **Closing always finishes (161).** Each step of closing now goes on when an earlier one fails (the browser's pipe, the tray icon), so aria2 always saves its queue and the database is always closed. Exit waits at most 3 seconds for a link check that is still running, instead of up to 15 seconds or more with the window frozen; a row caught checking says so at the next start.
+- **No extra header lines (162).** A cookie, referrer or browser name with a line break in it, from another Accipio or the browser, went to aria2 as it was, and aria2 sent the part after the break as a header of its own (checked with a local server: an `X-Evil: 1` line arrived). Line breaks and other control characters are now turned into spaces where links come in, and again in what aria2 is given.
+- **"Download here" and Remove (163)** were checked and cannot race: in the window, both go through the same queue worker, one after the other. A test now holds that in place.
+
 ## 2026-11-28#06 -- A stricter commit check, a cleaner uninstall, and a README that matches (code review cards 155, 156, 157)
 
 - **The commit check looks at what is committed (155).** The pre-commit hook now also checks renamed files, copes with names that hold spaces, and checks the staged copy of each file instead of the one on disk, so a broken part staged with `git add -p` no longer slips through.

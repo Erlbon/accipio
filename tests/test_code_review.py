@@ -728,3 +728,111 @@ def test_156_the_uninstaller_deletes_the_firefox_host_file_and_quotes_the_folder
     assert "-like" not in stop and "'{app}" not in stop
     assert "{code:AppForPowerShell}" in stop and ".StartsWith(" in stop
     assert "StringChangeEx(Result, '''', '''''', True)" in script
+
+
+# ---- 159: a download that finished while Accipio was closing is finished, not lost ---------------------------------
+
+@needs_aria2
+def test_159_a_download_that_finished_after_the_last_refresh_is_complete_after_a_restart(tmp_path, web):
+    from accipio.core.queue import Queue
+    from accipio.core.store import Store
+    session, db, downloads = (str(tmp_path / "state" / "session.txt"), str(tmp_path / "state" / "queue.db"),
+                              str(tmp_path / "Downloads"))
+    engine = aria2.Aria2(ARIA2C, session).start()
+    try:
+        q = Queue(Store(db), engine, lambda: [], downloads)
+        row = q.store.get(q.add(web + "/get.php?id=7"))
+        deadline = time.monotonic() + 20                  # finished in aria2, but no refresh() has seen it
+        while engine.status(row.gid).state != "complete" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        q.store.close()
+    finally:
+        engine.stop(wait=10)
+    engine = aria2.Aria2(ARIA2C, session).start()
+    try:
+        q = Queue(Store(db), engine, lambda: [], downloads)
+        again = q.store.get(row.id)
+        q.store.close()
+    finally:
+        engine.kill()
+    assert again.state == COMPLETE, again.error
+    assert os.path.isfile(again.path) and again.done == again.total == os.path.getsize(again.path)
+
+
+def test_162_header_text_is_kept_on_one_line():
+    evil = "a=1" + chr(13) + chr(10) + "X-Evil: 1"
+    assert probe.clean_headers({"Cookie": evil, "Referer": "https://p.example/", "X" + chr(10): "y"}) == {
+        "Cookie": "a=1  X-Evil: 1", "Referer": "https://p.example/", "X": "y"}
+    assert probe.clean_headers(None) == {}
+    assert probe.one_line("tab" + chr(9) + "stays" + chr(0) + chr(127)) == "tab" + chr(9) + "stays  "
+
+
+def test_162_a_cookie_with_a_line_break_reaches_aria2_and_the_peer_row_on_one_line(world):
+    q, engine, prober, base, _ = world
+    evil = "a=1" + chr(13) + chr(10) + "X-Evil: 1"
+    prober.serve("https://x.org/a.zip", "a.zip", "application/zip", 10)
+    row = q.store.get(q.add("https://x.org/a.zip", headers={"Cookie": evil, "User-Agent": "UA" + chr(10) + "X: 2"}))
+    assert all(chr(13) not in h and chr(10) not in h for h in engine.jobs[row.gid]["headers"])
+    assert "Cookie: a=1  X-Evil: 1" in engine.jobs[row.gid]["headers"]
+    peer_row, _ = q.receive("https://x.org/b.zip", peer_id="p", peer_name="Laptop", headers={"Cookie": evil})
+    assert q.store.get(peer_row).headers == {"Cookie": "a=1  X-Evil: 1"}
+
+
+@needs_aria2
+def test_162_aria2_never_sends_an_extra_header_line(tmp_path):
+    import socket
+    seen = []
+
+    def serve(sock):
+        conn, _ = sock.accept()
+        data = b""
+        conn.settimeout(5)
+        while b"\r\n\r\n" not in data:
+            chunk = conn.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        seen.append(data)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+        conn.close()
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen()
+    thread = threading.Thread(target=serve, args=(sock,), daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{sock.getsockname()[1]}/f.bin"
+    evil = "a=1" + chr(13) + chr(10) + "X-Evil: 1"
+    engine = aria2.Aria2(ARIA2C, str(tmp_path / "state" / "session.txt"), ipv6=False).start()
+    try:
+        engine.add(url, str(tmp_path / "dl"), "f.bin", headers=["Cookie: " + evil], referer="https://p/" + chr(10) + "Y: 1",
+                   user_agent="UA" + chr(13) + chr(10) + "Z: 1")
+        thread.join(10)
+    finally:
+        engine.kill()
+        sock.close()
+    request = seen[0].decode("latin-1")
+    lines = request.split("\r\n")
+    assert "Cookie: a=1  X-Evil: 1" in lines
+    assert not any(line.startswith(("X-Evil", "Y:", "Z:")) for line in lines)
+
+
+def test_159_a_half_file_with_its_aria2_control_file_is_still_lost(world, tmp_path):
+    from accipio.core.queue import Queue
+    q, engine, prober, base, _ = world
+    prober.serve("https://x.org/big.bin", "big.bin", "application/octet-stream", size=10)
+    row = q.store.get(q.add("https://x.org/big.bin"))
+    os.makedirs(row.folder, exist_ok=True)
+    with open(row.path, "wb") as f:
+        f.write(b"0123456789")
+    with open(row.path + ".aria2", "wb") as f:
+        f.write(b"x")
+    engine.jobs.clear()                                   # aria2 lost it
+    Queue(q.store, engine, lambda: [], base)
+    assert q.store.get(row.id).state == ERROR
+    os.remove(row.path + ".aria2")
+    with open(row.path, "wb") as f:                       # no control file, but shorter than the server said
+        f.write(b"01234")
+    q.store.update(row.id, state=ACTIVE, error="")
+    Queue(q.store, engine, lambda: [], base)
+    assert q.store.get(row.id).state == ERROR

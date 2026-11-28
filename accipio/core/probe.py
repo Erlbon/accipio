@@ -128,6 +128,26 @@ def same_site(first: str, second: str) -> bool:
     return ports[0] == ports[1] or schemes[0] != schemes[1]     # http -> https on the same host keeps them
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+
+def one_line(text: str) -> str:
+    """Header text with no line break or other control character in it (tab stays): aria2 sends a value with CR/LF
+    in it as it is, so a cookie from another Accipio or the browser could add a header line of its own (code
+    review card 162)."""
+    return _CONTROL.sub(" ", str(text))
+
+
+def clean_headers(headers: Optional[Dict[str, str]]) -> Dict[str, str]:
+    """``headers`` with every name and value on one line; a name left empty is dropped."""
+    out = {}
+    for name, value in (headers or {}).items():
+        name = one_line(name).strip()
+        if name:
+            out[name] = one_line(value)
+    return out
+
+
 def without_credentials(headers: Dict[str, str]) -> Dict[str, str]:
     """The headers minus the site's cookies and any Authorization."""
     return {k: v for k, v in headers.items() if k.lower() not in CREDENTIAL_HEADERS}
