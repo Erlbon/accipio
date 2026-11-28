@@ -2,6 +2,12 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#06 -- A stricter commit check, a cleaner uninstall, and a README that matches (code review cards 155, 156, 157)
+
+- **The commit check looks at what is committed (155).** The pre-commit hook now also checks renamed files, copes with names that hold spaces, and checks the staged copy of each file instead of the one on disk, so a broken part staged with `git add -p` no longer slips through.
+- **Uninstalling (156)** also removes Firefox's host file (`no.erlbon.accipio.firefox.json`) when you keep your settings. The step that waits for aria2 to close no longer breaks on an apostrophe in the program folder (a Windows user called O'Neil), and `[` or `]` in it are no longer read as wildcards. Read and compiled here; the installer itself was not run.
+- **README (157):** torrents are passed on to your torrent program, never downloaded; running from source registers the browser link for Firefox too.
+
 ## 2026-11-28#05 -- The window keeps moving, and the link between Accipios is harder to misuse (code review cards 145-150)
 
 - **Cancel in the Add box stops its link checks (145).** The checks now run on a thread of their own, so pasting a series of 500 links no longer holds up progress, Pause, Remove or a download taken over from the browser. Cancel drops the checks still waiting, and so does taking a link out of the text.
