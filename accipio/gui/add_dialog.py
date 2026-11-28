@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayou
                              QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from accipio.core import ranges
+from accipio.core import rules as rules_mod
 from accipio.core.queue import Preview
 from accipio.gui import style
 from accipio.gui.queue_model import human_size
@@ -150,7 +151,11 @@ class AddDialog(QDialog):
         if not ranges.has_pattern(link):
             return Group(link, [link])
         group = Group(link, pattern=True)
-        total = ranges.count(link)
+        try:
+            total = ranges.count(link)
+        except ranges.PatternError as error:       # card 136: a step of 0 crashed the box
+            group.error = str(error)
+            return group
         if total > ranges.LIMIT:
             if link not in self._many_answers:
                 self._many_answers[link] = self.confirm_many(link, total)
@@ -198,7 +203,9 @@ class AddDialog(QDialog):
         if entry.folder:
             return entry.folder, True
         if self.all_in.text().strip():
-            return os.path.normpath(self.all_in.text().strip()), True
+            # card 123: "%default%\Comics" and a plain "Comics" are under the Default folder, as in a rule's folder;
+            # never a folder relative to wherever the program runs
+            return rules_mod.folder_path(self.all_in.text().strip(), {}, self.base_folder), True
         if entry.preview:
             return entry.preview.placement.folder, False
         return "", False

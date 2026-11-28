@@ -53,7 +53,7 @@ def _value(text: str, name: str, lo: int, hi: int, names: Optional[List[str]]) -
     word = text.lower()
     if names and word in names:
         return names.index(word) + (1 if names is MONTH_NAMES else 0)
-    if not text.isdigit():
+    if not (text.isascii() and text.isdigit()):    # "²" is a digit to isdigit, not to int (card 138)
         raise CronError(f"{text!r} is not a number in the {name} field")
     number = int(text)
     if not lo <= number <= hi:
@@ -69,7 +69,7 @@ def _field(part: str, name: str, lo: int, hi: int, names: Optional[List[str]] = 
         span, slash, step_text = item.partition("/")
         step = 1
         if slash:
-            if not step_text.isdigit() or int(step_text) == 0:
+            if not (step_text.isascii() and step_text.isdigit()) or int(step_text) == 0:
                 raise CronError(f"the step in {item!r} ({name} field) must be a whole number above 0")
             step = int(step_text)
         if span == "*":

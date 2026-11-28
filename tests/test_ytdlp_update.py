@@ -58,8 +58,9 @@ class FakePyPI:
 
 
 @pytest.fixture
-def clean_path():
+def clean_path(monkeypatch):
     saved = list(sys.path)
+    monkeypatch.setattr(up, "RUNNING_VERSION", None)           # activate() sets it; never for the tests after this one
     yield
     sys.path[:] = saved
 

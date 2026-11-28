@@ -7,9 +7,11 @@ saved session. Files are written to a temporary name and swapped in, so a crash 
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import os
 import sys
+import time
 from dataclasses import asdict, dataclass, field, fields
 from typing import Dict, List, Optional, Tuple
 
@@ -114,14 +116,59 @@ def write_atomically(path: str, text: str) -> None:
     os.replace(temporary, path)
 
 
+# Code review cards 125 and 126: a file that is there but could not be read (an antivirus scan or an indexer holding it
+# at start) is HELD: Accipio starts on the defaults and never saves over it this session. Only a file whose content is
+# wrong is set aside, as "<name>.broken-<date and time>", so an older one is not overwritten either.
+HELD: set = set()
+RETRY_PAUSE = 0.3               # seconds before the one second try at a file that could not be read
+PARSE_ERRORS = (ValueError, TypeError, AttributeError, KeyError)     # card 135: a wrong shape is a broken file too
+
+
+def _read(path: str) -> str:
+    """The text of a file, tried twice when it is there but cannot be opened. FileNotFoundError passes through."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        raise
+    except UnicodeDecodeError:
+        raise
+    except OSError:
+        time.sleep(RETRY_PAUSE)
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+
+def set_aside(path: str) -> str:
+    """Move a damaged file out of the way under a name of its own; "" (and the file is HELD) when that fails."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = f"{path}.broken-{stamp}"
+    try:
+        os.replace(path, target)
+    except OSError:
+        HELD.add(os.path.normcase(os.path.abspath(path)))
+        return ""
+    return target
+
+
+def is_held(path: str) -> bool:
+    return os.path.normcase(os.path.abspath(path)) in HELD
+
+
 def load_settings(folder: str) -> Settings:
     path = os.path.join(folder, "settings.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
+        data = json.loads(_read(path))
+    except FileNotFoundError:
+        return Settings()
+    except (UnicodeDecodeError, ValueError):
+        set_aside(path)
+        return Settings()
+    except OSError:
+        HELD.add(os.path.normcase(os.path.abspath(path)))
         return Settings()
     if not isinstance(data, dict):
+        set_aside(path)
         return Settings()
     if "keep_history" in data and "clear_finished" not in data:     # before 2026-11-07: one switch
         data["clear_finished"] = CLEAR_NEVER if data["keep_history"] is True else CLEAR_AT_START
@@ -129,38 +176,60 @@ def load_settings(folder: str) -> Settings:
     return Settings(**{k: v for k, v in data.items() if k in names})
 
 
-def save_settings(folder: str, settings: Settings) -> None:
-    write_atomically(os.path.join(folder, "settings.json"), json.dumps(asdict(settings), indent=2, ensure_ascii=False))
+HELD_MESSAGE = ("{name} could not be read when Accipio started, so it was not overwritten. Restart Accipio to use it "
+                "again; your change applies until then.")
+
+
+def save_settings(folder: str, settings: Settings) -> bool:
+    """False (nothing written) when settings.json could not be read at start: saving would replace it with defaults."""
+    path = os.path.join(folder, "settings.json")
+    if is_held(path):
+        return False
+    write_atomically(path, json.dumps(asdict(settings), indent=2, ensure_ascii=False))
+    return True
 
 
 def load_rules(folder: str) -> List[rules.Rule]:
-    """The saved rules, or the default set when there are none yet. A broken file is kept aside, not lost."""
+    """The saved rules, or the default set when there are none yet. A broken file is kept aside, not lost; one that
+    cannot be opened just now is left alone (cards 125, 135)."""
     path = os.path.join(folder, "rules.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            return rules.rules_from_json(f.read())
+        text = _read(path)
+        found = rules.rules_from_json(text)
+        rules.library_from_json(text)                 # the folders and groups in it must be readable too
+        return found
     except FileNotFoundError:
         return rules.default_rules()
-    except (OSError, ValueError, TypeError):
-        os.replace(path, path + ".broken")
+    except (UnicodeDecodeError,) + PARSE_ERRORS:
+        set_aside(path)
+        return rules.default_rules()
+    except OSError:
+        HELD.add(os.path.normcase(os.path.abspath(path)))
         return rules.default_rules()
 
 
 def load_library(folder: str) -> rules.Library:
     """The folders, file groups and site groups saved beside the rules, or the built-in ones (an older
     rules.json has none)."""
+    path = os.path.join(folder, "rules.json")
+    if is_held(path):
+        return rules.default_library()
     try:
-        with open(os.path.join(folder, "rules.json"), encoding="utf-8") as f:
-            saved = rules.library_from_json(f.read())
-    except (OSError, ValueError, TypeError):
+        saved = rules.library_from_json(_read(path))
+    except (OSError,) + PARSE_ERRORS:
         saved = None
     return rules.default_library() if saved is None else saved
 
 
-def save_rules(folder: str, rule_list: List[rules.Rule], library: Optional[rules.Library] = None) -> None:
-    """Rules, folders and groups share rules.json. Without ``library`` the one already there is kept."""
+def save_rules(folder: str, rule_list: List[rules.Rule], library: Optional[rules.Library] = None) -> bool:
+    """Rules, folders and groups share rules.json. Without ``library`` the one already there is kept. False (nothing
+    written) when rules.json could not be read at start (card 125)."""
+    path = os.path.join(folder, "rules.json")
+    if is_held(path):
+        return False
     library = load_library(folder) if library is None else library
-    write_atomically(os.path.join(folder, "rules.json"), rules.rules_to_json(rule_list, library))
+    write_atomically(path, rules.rules_to_json(rule_list, library))
+    return True
 
 
 def export_rules(path: str, rule_list: List[rules.Rule], library: rules.Library) -> None:
@@ -183,7 +252,7 @@ def import_rules(path: str) -> Tuple[List[rules.Rule], Optional[rules.Library]]:
         raise ValueError("This is not an Accipio rules file (it has no rules).")
     try:
         return rules.rules_from_json(text), rules.library_from_json(text)
-    except (TypeError, ValueError) as error:
+    except PARSE_ERRORS as error:
         raise ValueError(f"The rules in this file cannot be read: {error}") from error
 
 

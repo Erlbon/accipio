@@ -66,11 +66,25 @@ def _parts(link: str):
     return parts
 
 
+def _size(match: "re.Match") -> int:
+    """How many choices one piece has, worked out, not listed (card 136: [1-9999999999] froze the Add box)."""
+    if match.group(1) is not None:
+        every = int(match.group(3)) if match.group(3) else 1
+        if every <= 0:
+            raise PatternError(f"the step in {match.group(0)} must be 1 or more")
+        return abs(int(match.group(2)) - int(match.group(1))) // every + 1
+    for first, last in ((4, 5), (6, 7)):
+        if match.group(first) is not None:
+            return abs(ord(match.group(last)) - ord(match.group(first))) + 1
+    return len(match.group(8).split(","))
+
+
 def count(link: str) -> int:
-    """How many links the pattern stands for (1 for a plain link), without making them."""
+    """How many links the pattern stands for (1 for a plain link), without making them. Raises PatternError for a
+    pattern that cannot work (a step of 0)."""
     total = 1
-    for part in _parts(link)[1::2]:
-        total *= len(part)
+    for match in _PIECE.finditer(link):
+        total *= _size(match)
     return total
 
 
