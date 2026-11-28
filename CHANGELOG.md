@@ -2,6 +2,13 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#02 -- No torrent behind your back, no cookies to another site (code review cards 116, 117, 120, 132)
+
+- **A link to a .torrent or .metalink file now only saves that file (116).** Before, aria2 then started downloading and seeding the torrent's content by itself, in the background, where the list never showed it. aria2 is now told not to follow such files, and its DHT, peer exchange and local peer discovery are off.
+- **The site's cookies stay with the site (117).** When a link from the browser redirects to another host (a mirror, a CDN), the check no longer sends that host your login cookie, and aria2 is given the address the link ends at, without the cookie. A browser does the same. Retry looks again first when the download carries cookies.
+- **aria2 no longer reads an aria2.conf of your own (120)** that another download manager may have written (a proxy, certificate checks off, a command to run). On Linux and Mac (later) its password goes in a private file instead of on its command line. Not done: aria2's own session file in the config folder still holds the cookie of a download that has not finished (aria2 has no cookie setting per download); open item 168.
+- **A server that answers with something that is not HTTP, or a link with a broken host name, now fails the row with a message (132).** Before, the row said "checking" until Accipio was restarted, and Retry did nothing.
+
 ## 2026-11-28#01 -- Built with the newest redactor_common (code review card 153)
 
 - Built with redactor_common 2026-11-28-01 (was 2026-11-08-02): the fixes from the redactor_common review of 27 November and every tag since 8 November. No change you can see in Accipio; all 735 tests pass with it.

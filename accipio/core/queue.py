@@ -282,6 +282,16 @@ class Queue:
         return bool(folder or here or row.remote.get("from"))
 
     @staticmethod
+    def engine_link(url: str, final_url: str, headers: Dict[str, str]) -> Tuple[str, Dict[str, str]]:
+        """What aria2 is given (code review card 117). aria2 copies every header onto a redirect, to any host, and it
+        takes cookies only as a header or as one cookie file for all downloads. So when the check found that the link
+        redirects to another site, aria2 gets the address it ends at, without the site's cookies; a browser would
+        not have sent them there either."""
+        if not final_url or probe.same_site(url, final_url):
+            return url, dict(headers)
+        return final_url, probe.without_credentials(headers)
+
+    @staticmethod
     def _whence(row: Row) -> str:
         """For "why here?" on the collector: who sent it."""
         return f" Sent from {row.remote.get('from_name') or 'another Accipio'}." if row.remote.get("from") else ""
@@ -327,6 +337,10 @@ class Queue:
                     return
             self.store.update(row_id, state=ERROR, error=str(error))
             return
+        except Exception as error:                        # card 132: never left on "checking" for ever
+            debug_log.note("check broke", row=row_id, error=f"{type(error).__name__}: {error}")
+            self.store.update(row_id, state=ERROR, error=f"The link could not be checked: {error}")
+            return
         debug_log.note("link check", row=row_id, seconds=round(time.monotonic() - link_started, 2), final_url=found.url,
                        filename=found.filename, mime=found.mime, size=found.size, resumable=found.resumable)
         placement = self._place(self._download(found, row.page_url, row.added_at, filename), local)
@@ -341,8 +355,9 @@ class Queue:
             why += f" Folder chosen by hand: {target}."
         debug_log.note("placed", row=row_id, rules=placement.rule_numbers or "none", folder=target, filename=name,
                        archive_choice=placement.unpack or "none", by_hand=bool(folder), why=why)
+        url, headers = self.engine_link(row.url, found.url, row.headers)
         try:
-            gid = self.engine.add(row.url, target, name, headers=[f"{k}: {v}" for k, v in row.headers.items()])
+            gid = self.engine.add(url, target, name, headers=[f"{k}: {v}" for k, v in headers.items()])
         except aria2.Aria2Error as error:
             debug_log.note("engine refused", row=row_id, error=str(error))
             self.store.update(row_id, state=ERROR, error=f"The engine refused it: {error}")
@@ -814,8 +829,17 @@ class Queue:
             return
         self._drop_partial(row)
         name = self._free(row.folder, row.filename, row_id)       # someone else's file may have appeared there
+        url, headers = row.url, row.headers
+        if row.source != "video" and probe.without_credentials(headers) != headers:
+            # card 117: with the site's cookies, look again where the link leads before aria2 is given them
+            try:
+                found = self.prober(row.url, headers=row.headers)
+            except Exception as error:
+                self.store.update(row_id, error=f"The link could not be checked: {error}")
+                return
+            url, headers = self.engine_link(row.url, found.url, row.headers)
         try:
-            gid = self.engine_of(row).add(row.url, row.folder, name, headers=[f"{k}: {v}" for k, v in row.headers.items()])
+            gid = self.engine_of(row).add(url, row.folder, name, headers=[f"{k}: {v}" for k, v in headers.items()])
         except Exception as error:
             self.store.update(row_id, error=f"The engine refused it: {error}")
             return

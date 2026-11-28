@@ -10,6 +10,7 @@ has one (a ``.php`` that is a zip), that extension is used instead, so the file 
 """
 from __future__ import annotations
 
+import http.client
 import mimetypes
 import posixpath
 import re
@@ -107,18 +108,73 @@ def choose_filename(disposition: str, final_url: str, mime: str) -> str:
     return rules.safe_part(name, "download")
 
 
+CREDENTIAL_HEADERS = {"cookie", "authorization"}
+
+
+def same_site(first: str, second: str) -> bool:
+    """Whether a browser would send the first link's cookies to the second: the same host and port, and no step down
+    from https to http. Anything else is another site (code review card 117)."""
+    a, b = urlsplit(first), urlsplit(second)
+    if (a.hostname or "").lower() != (b.hostname or "").lower():
+        return False
+    schemes = a.scheme.lower(), b.scheme.lower()
+    if schemes[0] == "https" and schemes[1] != "https":
+        return False
+    defaults = {"http": 80, "https": 443}
+    try:
+        ports = a.port or defaults.get(schemes[0]), b.port or defaults.get(schemes[1])
+    except ValueError:                             # a port that is not a number
+        return False
+    return ports[0] == ports[1] or schemes[0] != schemes[1]     # http -> https on the same host keeps them
+
+
+def without_credentials(headers: Dict[str, str]) -> Dict[str, str]:
+    """The headers minus the site's cookies and any Authorization."""
+    return {k: v for k, v in headers.items() if k.lower() not in CREDENTIAL_HEADERS}
+
+
+class _KeepCookiesHome(urllib.request.HTTPRedirectHandler):
+    """Follows redirects as urllib does, but a redirect to another site loses Cookie and Authorization, as in a
+    browser. urllib copies every header onto the new request (code review card 117)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not same_site(req.full_url, new.full_url):
+            for name in list(new.headers):
+                if name.lower() in CREDENTIAL_HEADERS:
+                    del new.headers[name]
+        return new
+
+
+_OPENER = urllib.request.build_opener(_KeepCookiesHome())
+
+
 def _open(request: urllib.request.Request, timeout: float):
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
+        return _OPENER.open(request, timeout=timeout)
     except urllib.error.HTTPError:
         raise
     except (urllib.error.URLError, OSError) as error:
         reason = getattr(error, "reason", error)
         raise ProbeError(f"could not reach the server: {reason}") from None
+    except http.client.HTTPException as error:     # BadStatusLine, IncompleteRead...: not an HTTP answer (card 132)
+        raise ProbeError(f"the server's answer could not be read ({type(error).__name__}: {error})") from None
 
 
 def probe(url: str, headers: Optional[Dict[str, str]] = None, timeout: float = 15.0) -> Probe:
-    """Ask the server about a link without downloading it."""
+    """Ask the server about a link without downloading it. Every failure is a ProbeError (code review card 132:
+    anything else left the row on "checking" for ever)."""
+    try:
+        return _probe(url, headers, timeout)
+    except ProbeError:
+        raise
+    except http.client.HTTPException as error:
+        raise ProbeError(f"the server's answer could not be read ({type(error).__name__}: {error})") from None
+    except (ValueError, OSError) as error:        # a bad host name (UnicodeError), "http://[::1/x"...
+        raise ProbeError(f"this link cannot be checked: {error}") from None
+
+
+def _probe(url: str, headers: Optional[Dict[str, str]], timeout: float) -> Probe:
     sent = {"User-Agent": USER_AGENT}
     sent.update(headers or {})
     try:

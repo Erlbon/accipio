@@ -134,6 +134,8 @@ class Aria2:
         self.port = 0
         self.secret = ""
         self.process: Optional[subprocess.Popen] = None
+        self.secret_in_file = sys.platform != "win32"
+        self.secret_file = ""
         self._ids = 0
         # never send the local RPC through a system proxy
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -154,7 +156,19 @@ class Aria2:
             "--max-tries=5", "--retry-wait=5", "--connect-timeout=15", "--timeout=30",
             f"--save-session={self.session_file}", "--save-session-interval=30", "--auto-save-interval=10",
             "--summary-interval=0", "--console-log-level=warn", "--quiet=true",
+            # Code review card 116: a .torrent or .metalink link is a file to save, never something aria2 follows on
+            # its own (torrents are passed on, never downloaded; no torrent traffic). aria2's defaults are all "on".
+            "--follow-torrent=false", "--follow-metalink=false", "--enable-dht=false", "--enable-dht6=false",
+            "--enable-peer-exchange=false", "--bt-enable-lpd=false",
         ]
+        # Card 120: never the user's own %USERPROFILE%\.aria2\aria2.conf (another download manager's proxy,
+        # check-certificate=false, on-download-complete...). On Windows the secret stays on the command line (other
+        # users cannot read this process's command line there); elsewhere it goes in a private conf file of ours.
+        if self.secret_file:
+            args.insert(1, f"--conf-path={self.secret_file}")
+            args = [a for a in args if not a.startswith("--rpc-secret=")]
+        else:
+            args.insert(1, "--no-conf=true")
         if not self.ipv6:
             args.append("--disable-ipv6=true")
         if os.path.isfile(self.session_file) and os.path.getsize(self.session_file):
@@ -163,10 +177,24 @@ class Aria2:
             args += [f"--log={self.log_file}", "--log-level=notice"]
         return args
 
+    def _write_secret_file(self) -> str:
+        """aria2.conf of our own beside the session file, readable by this user only, holding the RPC secret."""
+        path = os.path.join(os.path.dirname(os.path.abspath(self.session_file)), "aria2-rpc.conf")
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(handle, "w", encoding="ascii", newline="\n") as conf:
+            conf.write(f"rpc-secret={self.secret}\n")
+        return path
+
     def start(self, wait: float = 10.0) -> "Aria2":
         os.makedirs(os.path.dirname(os.path.abspath(self.session_file)), exist_ok=True)
         self.port = _free_port()
         self.secret = secrets.token_hex(16)
+        if self.secret_in_file:
+            self.secret_file = self._write_secret_file()
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.process = subprocess.Popen(self.command_line(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL, creationflags=flags)
