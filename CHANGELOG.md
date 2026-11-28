@@ -2,6 +2,15 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#05 -- The window keeps moving, and the link between Accipios is harder to misuse (code review cards 145-150)
+
+- **Cancel in the Add box stops its link checks (145).** The checks now run on a thread of their own, so pasting a series of 500 links no longer holds up progress, Pause, Remove or a download taken over from the browser. Cancel drops the checks still waiting, and so does taking a link out of the text.
+- **The archive box no longer freezes the window (146).** What is inside an archive is read once, in the background, when it arrives; the box reuses it for the suggestion and for every hover over its buttons. Before, a big `.tar.gz` was decompressed on the window's own thread, again on each hover.
+- **Pairing codes (147).** A code now has its three tries for each address that connects. Before, any three connections from anywhere on the network used the code up, and the real sender was told no code was shown. That message now also says the code may have run out or been used.
+- **Forget closes an open line at once (148).** An Accipio you forgot could go on sending downloads over a connection it already had open.
+- **A new pairing never replaces an Accipio already paired (149).** The collector refuses a newcomer that claims the id of a paired sender (to pair the same two again, forget it on the collector first); the sender refuses a collector that claims to be a paired one at another address.
+- **The browser's key file (150)** is written whole and put in place only if none is there yet, readable by you only on Linux and Mac. Before, Accipio and the browser's helper starting at the same moment could each keep a different key, and the browser could not reach Accipio until a restart.
+
 ## 2026-11-28#04 -- Files land where they should, and leave nothing behind (code review cards 119, 121, 122, 124, 127, 128, 129, 139, 140, 141, 142)
 
 - **The debug log no longer holds a link's password or tokens (119).** In every link it writes, the user name and password are left out and each query value is replaced by its length (`?token=<3>`), so "Copy for bug report" is safe to paste.

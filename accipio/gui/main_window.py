@@ -173,6 +173,9 @@ class MainWindow(QMainWindow):
         self.read_browsers = browser_settings.read                 # the browsers' own settings; tests put a fake here
         self.queue.browser_asks = lambda browser: browser_settings.asks(self.read_browsers(), browser)
         self.worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="accipio-queue")
+        # card 145: the Add box checks its links on a thread of its own, so 500 checks never hold up progress, Pause,
+        # Remove or a browser takeover; Cancel drops the checks still waiting
+        self.checker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="accipio-check")
         self.failures: List[str] = []
         self.ytdlp_updater = ytdlp_update.update                   # tests put a fake here
         self._refreshing: Optional[concurrent.futures.Future] = None
@@ -262,6 +265,7 @@ class MainWindow(QMainWindow):
         self.playlist_question.answered.connect(self._playlist_answered)
         self._playlists_answered: set = set()
         self._archive_busy: set = set()                  # rows handed to the worker; their box stays shut
+        self._archive_reading: set = set()               # archives being read on the worker for the box (card 146)
         layout.addWidget(self.archive_box)
         self.setCentralWidget(central)
 
@@ -615,6 +619,7 @@ class MainWindow(QMainWindow):
 
     def flush(self) -> None:
         """Wait until the worker has done everything asked of it, then show the result (tests, and closing)."""
+        self.checker.submit(lambda: None).result()
         self.worker.submit(lambda: None).result()
         self.reload()
 
@@ -683,6 +688,15 @@ class MainWindow(QMainWindow):
             return
         if state == "done":
             self.archive_box.show_done(row)
+            return
+        if not self.queue.has_read(row.id):
+            # card 146: the archive is read on the worker (a big .tar.gz takes a while), never on this thread; the
+            # box appears at the next reload after that
+            if row.id not in self._archive_reading:
+                self._archive_reading.add(row.id)
+                future = self.run(self.queue.archive_entries, row)
+                future.add_done_callback(lambda _, rid=row.id: self._archive_reading.discard(rid))
+                self.statusBar().showMessage(f"Reading the archive {row.filename}…", 4000)
             return
         library = self.services._holder["library"]
         d = rules.Download(row.url, row.filename, row.page_url)
@@ -768,7 +782,7 @@ class MainWindow(QMainWindow):
         from accipio.gui.add_dialog import AddDialog
         if text is None:
             text = self.paste.text() or ("\n".join(links_in(QGuiApplication.clipboard().text())))
-        dialog = AddDialog(text, self.services.settings.base_folder, self.worker.submit, self.queue.preview, links_in, self)
+        dialog = AddDialog(text, self.services.settings.base_folder, self.checker.submit, self.queue.preview, links_in, self)
         if self._show_add_dialog(dialog):
             for url, folder in dialog.chosen():
                 entry = dialog.entries.get(url)                    # a ticked playlist row is the yes to it
@@ -1199,6 +1213,7 @@ class MainWindow(QMainWindow):
             close()
         if self.ipc is not None:
             self.ipc.stop()
+        self.checker.shutdown(wait=False, cancel_futures=True)
         self.worker.shutdown(wait=True, cancel_futures=True)
         for engine in (self.services.engine, getattr(self.services, "video_engine", None)):
             stop = getattr(engine, "stop", None)
