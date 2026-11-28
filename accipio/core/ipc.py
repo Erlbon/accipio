@@ -12,6 +12,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 from multiprocessing import AuthenticationError
 from multiprocessing.connection import Client, Listener, answer_challenge, deliver_challenge
 from typing import Callable, Dict, Optional, Tuple
@@ -63,12 +64,23 @@ def key(folder: str) -> bytes:
 
 
 def _read_key(path: str) -> Tuple[Optional[bytes], bool]:
-    """(the key, or None when there is none or it is too short; whether a file is there at all)."""
-    try:
-        with open(path, "rb") as f:
-            data = f.read()
-    except FileNotFoundError:
-        return None, False
+    """(the key, or None when there is none or it is too short; whether a file is there at all).
+
+    On Windows a file another starter has just renamed into place can refuse to open for a moment (a sharing
+    violation, seen as PermissionError; found by card 150's test of eight starts at once), so that is tried again
+    for up to a second before it counts."""
+    deadline = time.monotonic() + 1.0
+    while True:
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+            break
+        except FileNotFoundError:
+            return None, False
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
     return (data if len(data) >= 32 else None), True
 
 

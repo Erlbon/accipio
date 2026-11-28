@@ -2,6 +2,10 @@
 
 Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
 
+## 2026-11-28#08 -- The browser's key file, once more (follow-up to code review card 150)
+
+- **Two starts at once on Windows (150).** The one that lost the race to write the key could find the winner's file refusing to open for a moment, just after it was put in place, and stop with "Permission denied". It now tries again for up to a second. Found when card 150's test of eight starts at once failed once in the pre-push run.
+
 ## 2026-11-28#07 -- Five suspicions checked: three were real and are fixed (code review cards 159-163)
 
 - **A download that finished as you closed Accipio is finished (159).** aria2 leaves finished downloads out of its saved queue, so a file that completed after the last look became "The engine lost this download", and Retry fetched it again as "name (1)". Checked with real aria2: it happened. Now such a row is complete when its file is there, aria2's `.aria2` file beside it is not, and the size is the one the server gave.
