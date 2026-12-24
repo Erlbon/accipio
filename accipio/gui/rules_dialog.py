@@ -1046,7 +1046,10 @@ class RulesDialog(QDialog):
         box.setWindowTitle("Import rules")
         box.setText(f"The file has {len(theirs[0])} rules. Add them below yours, or replace yours with them?")
         box.setInformativeText("Adding keeps all of yours: a folder or group of theirs with a name you already "
-                               "use comes in as “Name (imported)”. Nothing is saved until you press OK.")
+                               "use comes in as “Name (imported)”.\n\nReplacing deletes all your rules, folders and groups. "
+                               "Accipio keeps no copy: use Export… first if you want one. Your downloaded files "
+                               "are not touched.\n\nNothing is saved until you press OK in the Rules window. Before "
+                               "that, look at the folders under 1 · Places: the file decides where your downloads go.")
         add = box.addButton("Add to mine", QMessageBox.ButtonRole.AcceptRole)
         replace = box.addButton("Replace mine", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)

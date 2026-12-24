@@ -2,8 +2,8 @@
 
 ## Why
 Free Download Manager cannot be told sensibly which folder each kind of file goes to. Persepolis was
-looked at as a base to fork and rejected: about 20,000 lines, a 5,400-line main window, and the
-type folders are hard-coded (with a missing comma that sends `.mobi` to Others). Accipio is built new.
+looked at as a base to fork and rejected: it has about 20,000 lines and a 5,400-line main window. Its
+type folders are hard-coded, with a missing comma that sends `.mobi` to Others. Accipio is built new.
 
 ## Stack
 - Python + PyQt6, sharing `redactor_common` with the Redactor apps (menu skeleton, progress, self-update,

@@ -315,7 +315,7 @@ class Queue:
         if os.path.isabs(folder):
             return False
         self.store.update(row_id, state=ERROR, error=f"The folder {folder!r} is not a full path (such as "
-                                                     "D:\\Downloads). Set the Default folder in Rules > Folders.")
+                                                     "D:\\Downloads). Set the Default folder in Rules > Places.")
         return True
 
     @staticmethod

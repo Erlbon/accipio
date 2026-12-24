@@ -1,78 +1,88 @@
 # Changelog
 
-Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each check-in that changes real code runs `python bump_version.py` and adds a section here.
+Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each new build has a section here.
 
-## 2026-11-28#09 -- The extension stays out of private windows, and "Download with Chrome instead" runs out (code review cards 118, 154)
+## 2026-12-24#01 -- Clearer questions before something is deleted, and new user pages
 
-- **Nothing from a private window (118).** "Never incognito" held only for clicked downloads. With the extension allowed in private windows, "Download with Accipio" in the right-click menu and the popup's button still sent the private page's link to Accipio, which kept it in its list, with the cookies of your normal profile. Both now do nothing in a private window; the popup says why.
-- **"Download with Chrome instead" (154)** is now remembered in the browser's session storage for 30 seconds. Before, it was kept only in the extension's memory and never ran out: a link that never became a download (a 404, a page that opened in the tab) was left to Chrome the next time you clicked it, hours later; and when the browser stopped the extension's worker in between, Accipio took a download you had given to Chrome.
+- **The uninstaller says what it deletes.** "Yes" deletes the whole folder `%APPDATA%\Accipio` with your rules, settings and download list, and you cannot get it back. Files you downloaded stay, unless you saved them in that folder. Before, the question did not say this.
+- **After an update, the installer says "download list".** It said "downloads", which could mean the files.
+- **Undo for an unpacked archive** now says what it does: it deletes the unpacked files at once, not to the Recycle Bin, and keeps a file you changed.
+- **Import… in the Rules window** says that **Replace mine** deletes all your rules, folders and groups, and that the file decides where your downloads go.
+- **Reset to built-in…** under File Groups says that your changes to the built-in groups are lost.
+- An error named a tab that does not exist ("Rules > Folders"). It now says "Rules > Places". Two other texts in the Rules window are simpler.
+- **The README is shorter,** and the longer text has its own pages in `docs/`. The program itself works as before.
+
+## 2026-11-28#09 -- The extension stays out of private windows, and "Download with Chrome instead" runs out
+
+- **Nothing from a private window.** "Never incognito" held only for clicked downloads. With the extension allowed in private windows, "Download with Accipio" in the right-click menu and the popup's button still sent the private page's link to Accipio, which kept it in its list, with the cookies of your normal profile. Both now do nothing in a private window; the popup says why.
+- **"Download with Chrome instead"** is now remembered in the browser's session storage for 30 seconds. Before, it was kept only in the extension's memory and never ran out: a link that never became a download (a 404, a page that opened in the tab) was left to Chrome the next time you clicked it, hours later; and when the browser stopped the extension's worker in between, Accipio took a download you had given to Chrome.
 - Extension 0.1.7 (Chrome, Edge and the others load it from the folder as before). The Firefox file has to be signed again before this build can be pushed.
 
-## 2026-11-28#08 -- The browser's key file, once more (follow-up to code review card 150)
+## 2026-11-28#08 -- The browser's key file, once more
 
-- **Two starts at once on Windows (150).** The one that lost the race to write the key could find the winner's file refusing to open for a moment, just after it was put in place, and stop with "Permission denied". It now tries again for up to a second. Found when card 150's test of eight starts at once failed once in the pre-push run.
+- **Two starts at once on Windows.** The one that lost the race to write the key could find the winner's file refusing to open for a moment, just after it was put in place, and stop with "Permission denied". It now tries again for up to a second. Found when the test of eight starts at once failed once in the pre-push run.
 
-## 2026-11-28#07 -- Five suspicions checked: three were real and are fixed (code review cards 159-163)
+## 2026-11-28#07 -- Five suspicions checked: three were real and are fixed
 
-- **A download that finished as you closed Accipio is finished (159).** aria2 leaves finished downloads out of its saved queue, so a file that completed after the last look became "The engine lost this download", and Retry fetched it again as "name (1)". Checked with real aria2: it happened. Now such a row is complete when its file is there, aria2's `.aria2` file beside it is not, and the size is the one the server gave.
-- **A failed start no longer leaves aria2 running (160).** When something went wrong after aria2 had started (a damaged queue, the window itself), aria2 kept running until it noticed Accipio was gone, without saving its queue the normal way. It is now stopped and the queue database closed before the error is shown.
-- **Closing always finishes (161).** Each step of closing now goes on when an earlier one fails (the browser's pipe, the tray icon), so aria2 always saves its queue and the database is always closed. Exit waits at most 3 seconds for a link check that is still running, instead of up to 15 seconds or more with the window frozen; a row caught checking says so at the next start.
-- **No extra header lines (162).** A cookie, referrer or browser name with a line break in it, from another Accipio or the browser, went to aria2 as it was, and aria2 sent the part after the break as a header of its own (checked with a local server: an `X-Evil: 1` line arrived). Line breaks and other control characters are now turned into spaces where links come in, and again in what aria2 is given.
-- **"Download here" and Remove (163)** were checked and cannot race: in the window, both go through the same queue worker, one after the other. A test now holds that in place.
+- **A download that finished as you closed Accipio is finished.** aria2 leaves finished downloads out of its saved queue, so a file that completed after the last look became "The engine lost this download", and Retry fetched it again as "name (1)". Checked with real aria2: it happened. Now such a row is complete when its file is there, aria2's `.aria2` file beside it is not, and the size is the one the server gave.
+- **A failed start no longer leaves aria2 running.** When something went wrong after aria2 had started (a damaged queue, the window itself), aria2 kept running until it noticed Accipio was gone, without saving its queue the normal way. It is now stopped and the queue database closed before the error is shown.
+- **Closing always finishes.** Each step of closing now goes on when an earlier one fails (the browser's pipe, the tray icon), so aria2 always saves its queue and the database is always closed. Exit waits at most 3 seconds for a link check that is still running, instead of up to 15 seconds or more with the window frozen; a row caught checking says so at the next start.
+- **No extra header lines.** A cookie, referrer or browser name with a line break in it, from another Accipio or the browser, went to aria2 as it was, and aria2 sent the part after the break as a header of its own (checked with a local server: an `X-Evil: 1` line arrived). Line breaks and other control characters are now turned into spaces where links come in, and again in what aria2 is given.
+- **"Download here" and Remove** were checked and cannot race: in the window, both go through the same queue worker, one after the other. A test now holds that in place.
 
-## 2026-11-28#06 -- A stricter commit check, a cleaner uninstall, and a README that matches (code review cards 155, 156, 157)
+## 2026-11-28#06 -- A stricter commit check, a cleaner uninstall, and a README that matches
 
-- **The commit check looks at what is committed (155).** The pre-commit hook now also checks renamed files, copes with names that hold spaces, and checks the staged copy of each file instead of the one on disk, so a broken part staged with `git add -p` no longer slips through.
-- **Uninstalling (156)** also removes Firefox's host file (`no.erlbon.accipio.firefox.json`) when you keep your settings. The step that waits for aria2 to close no longer breaks on an apostrophe in the program folder (a Windows user called O'Neil), and `[` or `]` in it are no longer read as wildcards. Read and compiled here; the installer itself was not run.
-- **README (157):** torrents are passed on to your torrent program, never downloaded; running from source registers the browser link for Firefox too.
+- **The commit check looks at what is committed.** The pre-commit hook now also checks renamed files, copes with names that hold spaces, and checks the staged copy of each file instead of the one on disk, so a broken part staged with `git add -p` no longer slips through.
+- **Uninstalling** also removes Firefox's host file (`no.erlbon.accipio.firefox.json`) when you keep your settings. The step that waits for aria2 to close no longer breaks on an apostrophe in the program folder (a Windows user called O'Neil), and `[` or `]` in it are no longer read as wildcards. Read and compiled here; the installer itself was not run.
+- **README:** torrents are passed on to your torrent program, never downloaded; running from source registers the browser link for Firefox too.
 
-## 2026-11-28#05 -- The window keeps moving, and the link between Accipios is harder to misuse (code review cards 145-150)
+## 2026-11-28#05 -- The window keeps moving, and the link between Accipios is harder to misuse
 
-- **Cancel in the Add box stops its link checks (145).** The checks now run on a thread of their own, so pasting a series of 500 links no longer holds up progress, Pause, Remove or a download taken over from the browser. Cancel drops the checks still waiting, and so does taking a link out of the text.
-- **The archive box no longer freezes the window (146).** What is inside an archive is read once, in the background, when it arrives; the box reuses it for the suggestion and for every hover over its buttons. Before, a big `.tar.gz` was decompressed on the window's own thread, again on each hover.
-- **Pairing codes (147).** A code now has its three tries for each address that connects. Before, any three connections from anywhere on the network used the code up, and the real sender was told no code was shown. That message now also says the code may have run out or been used.
-- **Forget closes an open line at once (148).** An Accipio you forgot could go on sending downloads over a connection it already had open.
-- **A new pairing never replaces an Accipio already paired (149).** The collector refuses a newcomer that claims the id of a paired sender (to pair the same two again, forget it on the collector first); the sender refuses a collector that claims to be a paired one at another address.
-- **The browser's key file (150)** is written whole and put in place only if none is there yet, readable by you only on Linux and Mac. Before, Accipio and the browser's helper starting at the same moment could each keep a different key, and the browser could not reach Accipio until a restart.
+- **Cancel in the Add box stops its link checks.** The checks now run on a thread of their own, so pasting a series of 500 links no longer holds up progress, Pause, Remove or a download taken over from the browser. Cancel drops the checks still waiting, and so does taking a link out of the text.
+- **The archive box no longer freezes the window.** What is inside an archive is read once, in the background, when it arrives; the box reuses it for the suggestion and for every hover over its buttons. Before, a big `.tar.gz` was decompressed on the window's own thread, again on each hover.
+- **Pairing codes.** A code now has its three tries for each address that connects. Before, any three connections from anywhere on the network used the code up, and the real sender was told no code was shown. That message now also says the code may have run out or been used.
+- **Forget closes an open line at once.** An Accipio you forgot could go on sending downloads over a connection it already had open.
+- **A new pairing never replaces an Accipio already paired.** The collector refuses a newcomer that claims the id of a paired sender (to pair the same two again, forget it on the collector first); the sender refuses a collector that claims to be a paired one at another address.
+- **The browser's key file** is written whole and put in place only if none is there yet, readable by you only on Linux and Mac. Before, Accipio and the browser's helper starting at the same moment could each keep a different key, and the browser could not reach Accipio until a restart.
 
-## 2026-11-28#04 -- Files land where they should, and leave nothing behind (code review cards 119, 121, 122, 124, 127, 128, 129, 139, 140, 141, 142)
+## 2026-11-28#04 -- Files land where they should, and leave nothing behind
 
-- **The debug log no longer holds a link's password or tokens (119).** In every link it writes, the user name and password are left out and each query value is replaced by its length (`?token=<3>`), so "Copy for bug report" is safe to paste.
-- **A magnet link's name is only a name (121).** A magnet whose name was a path (`C:\Windows\notepad.exe`, `..\..\x.exe`) made the finished row point at that file, and the row menu offered to run it.
-- **The Add box's folder is kept while a playlist waits for your yes (122).** Before, every video went where the rules said.
-- **Long and odd file names (124).** A name over 200 characters keeps its extension (the cut is in the name before it), never ends in a dot or a space, and stays within 255 bytes for Linux and Mac. Invisible direction marks, which can make `gpj.exe` look like `exe.jpg`, are taken out.
-- **Removing an unfinished video deletes yt-dlp's parts (127)**, also after a restart: the `.part` and `.ytdl` files, a stream finished before the merge (`Title.f137.mp4`) and the merge's `.temp` file.
-- **Unpacking (128, 129).** A failed unpack no longer leaves an `.accipio-part` file and its folder. An archive with `README.txt` and `readme.txt` unpacks as a folder (the second becomes `readme (1).txt`) instead of failing.
-- **A link that ends in ")" keeps it when the bracket belongs to it (139)**, such as Wikipedia's `Dune_(novel)`. A link from the browser is taken exactly as given.
-- **The content check (140).** UTF-16 text is no longer taken for an MP3 (a bare MP3 now needs two real audio frames), and a zip with one picture and a text file is no longer called a comic book (a comic needs three pictures or a ComicInfo.xml).
-- **Progress never shows more than 100 % (141).** A video's size from yt-dlp is an estimate the download can pass.
-- **The paste bar says "Paste links or drop a link here" (142)**, and a dropped file that holds no link says so in the status bar instead of doing nothing.
+- **The debug log no longer holds a link's password or tokens.** In every link it writes, the user name and password are left out and each query value is replaced by its length (`?token=<3>`), so "Copy for bug report" is safe to paste.
+- **A magnet link's name is only a name.** A magnet whose name was a path (`C:\Windows\notepad.exe`, `..\..\x.exe`) made the finished row point at that file, and the row menu offered to run it.
+- **The Add box's folder is kept while a playlist waits for your yes.** Before, every video went where the rules said.
+- **Long and odd file names.** A name over 200 characters keeps its extension (the cut is in the name before it), never ends in a dot or a space, and stays within 255 bytes for Linux and Mac. Invisible direction marks, which can make `gpj.exe` look like `exe.jpg`, are taken out.
+- **Removing an unfinished video deletes yt-dlp's parts**, also after a restart: the `.part` and `.ytdl` files, a stream finished before the merge (`Title.f137.mp4`) and the merge's `.temp` file.
+- **Unpacking.** A failed unpack no longer leaves an `.accipio-part` file and its folder. An archive with `README.txt` and `readme.txt` unpacks as a folder (the second becomes `readme (1).txt`) instead of failing.
+- **A link that ends in ")" keeps it when the bracket belongs to it**, such as Wikipedia's `Dune_(novel)`. A link from the browser is taken exactly as given.
+- **The content check.** UTF-16 text is no longer taken for an MP3 (a bare MP3 now needs two real audio frames), and a zip with one picture and a text file is no longer called a comic book (a comic needs three pictures or a ComicInfo.xml).
+- **Progress never shows more than 100 %.** A video's size from yt-dlp is an estimate the download can pass.
+- **The paste bar says "Paste links or drop a link here"**, and a dropped file that holds no link says so in the status bar instead of doing nothing.
 
-## 2026-11-28#03 -- Fewer ways to stop or crash Accipio (code review cards 123, 125, 126, 130, 131, 133, 134, 135, 136, 137, 138)
+## 2026-11-28#03 -- Fewer ways to stop or crash Accipio
 
-- **A regular expression that cannot be read no longer stops downloads (130, 138).** A Name or Video condition with "Regular expression" ticked and `*.pdf` or `(` in it, a rename line with `a{99999999999}`, or a time rule with `²` in it simply does not fit now. Before, every download that reached such a rule failed. The Rules window also refuses OK while a rule has such an expression, says which rule, and selects it.
-- **One file that cannot be moved no longer freezes the list (131).** When a finished download turns out to be another type and its new folder cannot be reached (a drive gone, a file held), it stays where it is and Why Here? says so. Any trouble with one download no longer stops the others from updating.
-- **If aria2 stops (a crash, an antivirus, Task Manager), Accipio starts it again (133)**, and the downloads it had saved come back. A download it had not saved yet becomes an error you can retry, instead of freezing. Video downloads keep updating meanwhile.
-- **Only one Accipio runs (134).** Two browser clicks while Accipio was starting could start two copies on the same list. A second copy now waits for the first and brings it to the front. When Accipio is slow to answer the browser, the download is no longer sent a second time.
-- **Settings and rules files (125, 126, 135).** If rules.json or settings.json cannot be opened at start (an antivirus scan, say), Accipio tries again, and otherwise starts on the defaults without touching the file and without saving over it later; the status bar says so if you change something. A file that really is damaged, or has the wrong shape, is kept beside it as `rules.json.broken-<date>-<time>` (before: an older `.broken` was overwritten, and a wrong shape stopped Accipio from opening). Importing such a file says what is wrong.
-- **A relative folder (123).** "Put all in" in the Add box now reads `%default%\Comics` and a plain `Comics` as folders under Default, as a rule's folder does; before, `Comics` meant a folder inside Accipio's program folder. The Rules window refuses OK while Default is not a full path, and a download whose folder is still not a full path fails with the reason instead of starting.
-- **The Add box (136):** a series with a step of 0 (`[1-10:0]`) shows a message instead of a crash, and a huge range is counted at once before the "this makes N links" question, instead of freezing first.
-- **Updating yt-dlp twice in one session (137)** no longer deletes the copy in use, which broke YouTube downloads until a restart. The old copy is removed at the next start.
+- **A regular expression that cannot be read no longer stops downloads.** A Name or Video condition with "Regular expression" ticked and `*.pdf` or `(` in it, a rename line with `a{99999999999}`, or a time rule with `²` in it simply does not fit now. Before, every download that reached such a rule failed. The Rules window also refuses OK while a rule has such an expression, says which rule, and selects it.
+- **One file that cannot be moved no longer freezes the list.** When a finished download turns out to be another type and its new folder cannot be reached (a drive gone, a file held), it stays where it is and Why Here? says so. Any trouble with one download no longer stops the others from updating.
+- **If aria2 stops (a crash, an antivirus, Task Manager), Accipio starts it again**, and the downloads it had saved come back. A download it had not saved yet becomes an error you can retry, instead of freezing. Video downloads keep updating meanwhile.
+- **Only one Accipio runs.** Two browser clicks while Accipio was starting could start two copies on the same list. A second copy now waits for the first and brings it to the front. When Accipio is slow to answer the browser, the download is no longer sent a second time.
+- **Settings and rules files.** If rules.json or settings.json cannot be opened at start (an antivirus scan, say), Accipio tries again, and otherwise starts on the defaults without touching the file and without saving over it later; the status bar says so if you change something. A file that really is damaged, or has the wrong shape, is kept beside it as `rules.json.broken-<date>-<time>` (before: an older `.broken` was overwritten, and a wrong shape stopped Accipio from opening). Importing such a file says what is wrong.
+- **A relative folder.** "Put all in" in the Add box now reads `%default%\Comics` and a plain `Comics` as folders under Default, as a rule's folder does; before, `Comics` meant a folder inside Accipio's program folder. The Rules window refuses OK while Default is not a full path, and a download whose folder is still not a full path fails with the reason instead of starting.
+- **The Add box:** a series with a step of 0 (`[1-10:0]`) shows a message instead of a crash, and a huge range is counted at once before the "this makes N links" question, instead of freezing first.
+- **Updating yt-dlp twice in one session** no longer deletes the copy in use, which broke YouTube downloads until a restart. The old copy is removed at the next start.
 
-## 2026-11-28#02 -- No torrent behind your back, no cookies to another site (code review cards 116, 117, 120, 132)
+## 2026-11-28#02 -- No torrent behind your back, no cookies to another site
 
-- **A link to a .torrent or .metalink file now only saves that file (116).** Before, aria2 then started downloading and seeding the torrent's content by itself, in the background, where the list never showed it. aria2 is now told not to follow such files, and its DHT, peer exchange and local peer discovery are off.
-- **The site's cookies stay with the site (117).** When a link from the browser redirects to another host (a mirror, a CDN), the check no longer sends that host your login cookie, and aria2 is given the address the link ends at, without the cookie. A browser does the same. Retry looks again first when the download carries cookies.
-- **aria2 no longer reads an aria2.conf of your own (120)** that another download manager may have written (a proxy, certificate checks off, a command to run). On Linux and Mac (later) its password goes in a private file instead of on its command line. Not done: aria2's own session file in the config folder still holds the cookie of a download that has not finished (aria2 has no cookie setting per download); open item 168.
-- **A server that answers with something that is not HTTP, or a link with a broken host name, now fails the row with a message (132).** Before, the row said "checking" until Accipio was restarted, and Retry did nothing.
+- **A link to a .torrent or .metalink file now only saves that file.** Before, aria2 then started downloading and seeding the torrent's content by itself, in the background, where the list never showed it. aria2 is now told not to follow such files, and its DHT, peer exchange and local peer discovery are off.
+- **The site's cookies stay with the site.** When a link from the browser redirects to another host (a mirror, a CDN), the check no longer sends that host your login cookie, and aria2 is given the address the link ends at, without the cookie. A browser does the same. Retry looks again first when the download carries cookies.
+- **aria2 no longer reads an aria2.conf of your own** that another download manager may have written (a proxy, certificate checks off, a command to run). On Linux and Mac (later) its password goes in a private file instead of on its command line. Not done: aria2's own session file in the config folder still holds the cookie of a download that has not finished (aria2 has no cookie setting per download); open item 168.
+- **A server that answers with something that is not HTTP, or a link with a broken host name, now fails the row with a message.** Before, the row said "checking" until Accipio was restarted, and Retry did nothing.
 
-## 2026-11-28#01 -- Built with the newest redactor_common (code review card 153)
+## 2026-11-28#01 -- Built with the newest redactor_common
 
 - Built with redactor_common 2026-11-28-01 (was 2026-11-08-02): the fixes from the redactor_common review of 27 November and every tag since 8 November. No change you can see in Accipio; all 735 tests pass with it.
 
 ## 2026-11-18#01 -- Settings in pages, tidier menus, and a list you can read at a glance
 
-These are the fixes from the review of the menus and the UX of 2026-11-17 (your answers 111B, 112B, 113A, 114A, 115B and cards 1 to 22).
+These are the fixes from the review of the menus and the UX of 2026-11-17.
 
 - **Settings is no longer one long form.** A list on the left has six pages: Downloads, Video sites, Browser, Torrents, Notifications, Program. Under each control one plain sentence says what it does; before, much of that was only in tooltips. Number boxes and drop-downs are as wide as their content. Three labels now name their setting: "Video quality", "Finished downloads", "Notices and sounds".
 - **"Downloads go to" and "Archives" in Settings are links** that open the Rules window on the right tab. The note about restarting stands under "Connections per file", where it belongs.
@@ -99,10 +109,10 @@ These are the fixes from the review of the menus and the UX of 2026-11-17 (your 
 
 ## 2026-11-17#11 -- Downloads that belong to another Accipio have their own colour
 
-- **A violet tint marks every download another Accipio is involved in** (your answers 105B, 107A, 108A, 109A). On the sending PC: the rows that are waiting for, sent to, finished on or failed on another Accipio. On the collecting PC: the rows that came from another Accipio. One colour for both directions. A selected row shows the normal blue selection instead. The tint is mixed from the palette in use, so it reads in dark and in light.
+- **A violet tint marks every download another Accipio is involved in**. On the sending PC: the rows that are waiting for, sent to, finished on or failed on another Accipio. On the collecting PC: the rows that came from another Accipio. One colour for both directions. A selected row shows the normal blue selection instead. The tint is mixed from the palette in use, so it reads in dark and in light.
 - **The words stay,** so the colour is never the only sign: the Status texts and the place's name in the Folder column are as before. On the collecting PC the Folder column now also names the sender after the folder: "Comics ← Laptop".
-- **The progress bar of a download sent to another Accipio** (answer 106B): empty while it waits, a hollow bar with a violet outline once it is sent, filled violet when it finished there. Green now always means "the file is on this PC". A download that failed there has a hollow bar with a red outline: nothing was downloaded on this PC, so there is no part of the bar to fill.
-- **The same mark in the Add box and in the Places list** (answer 110A): a link that will go to another Accipio has a tinted row in the Add box (a series row too, when all its links go there), and a place that is another Accipio is tinted in the Places list, with the tooltip "Another Accipio".
+- **The progress bar of a download sent to another Accipio**: empty while it waits, a hollow bar with a violet outline once it is sent, filled violet when it finished there. Green now always means "the file is on this PC". A download that failed there has a hollow bar with a red outline: nothing was downloaded on this PC, so there is no part of the bar to fill.
+- **The same mark in the Add box and in the Places list**: a link that will go to another Accipio has a tinted row in the Add box (a series row too, when all its links go there), and a place that is another Accipio is tinted in the Places list, with the tooltip "Another Accipio".
 - Sorting by Folder on the collecting PC goes by the folder, not by who sent the file. Every header still resizes and sorts.
 
 ## 2026-11-17#10 -- The windows for sending downloads to another Accipio: Places, and Settings > Other Accipios
