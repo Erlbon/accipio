@@ -142,8 +142,11 @@ class ArchiveBox(QFrame):
         info = row.unpack
         how = "as a folder" if info.get("mode") == unpack.FOLDER else "sorted by your rules"
         self.title.setText(f"{row.filename}: its rule unpacked {files(info.get('count', 0))}, {how}.")
-        for part in (self.preview, self.hint, self.remember_part, *self._parts.values()):
+        for part in (self.preview, self.remember_part, *self._parts.values()):
             part.hide()
+        self.hint.setText("Undo deletes the unpacked files at once, not to the Recycle Bin. A file you changed is kept."
+                          + (" The archive is in the Recycle Bin." if info.get("trashed") else ""))
+        self.hint.show()
         self.done_part.show()
         self.show()
 

@@ -241,7 +241,8 @@ class NamedListTab(QWidget):
         using = rules.rules_using(self.rules_of(), self.kind, name)
         if using:
             QMessageBox.information(self, "Still in use", f"Rule {', '.join(map(str, using))} uses the {self.noun} "
-                                    f"“{name}”. Point {'it' if len(using) == 1 else 'them'} elsewhere first.")
+                                    f"“{name}”. Choose another {self.noun} in {'that rule' if len(using) == 1 else 'those rules'} "
+                                    "first.")
             return
         self.current = None
         self.list.takeItem(row)
@@ -579,8 +580,9 @@ class FileGroupsTab(NamedListTab):
 
     def reset(self):
         answer = QMessageBox.question(self, "Reset file groups", "Put the built-in file groups (Video, Audio, "
-                                      "Images, Documents, Ebooks, Comics, Archives, Programs) back as they came? "
-                                      "Your own groups are kept.")
+                                      "Images, Documents, Ebooks, Comics, Archives, Programs) back as they were at "
+                                      "first?\n\nYour changes to these groups are lost. Your own groups are kept. "
+                                      "Nothing is saved until you press OK in the Rules window.")
         if answer != QMessageBox.StandardButton.Yes:
             return
         built_in = {g.name.lower(): g for g in rules.default_groups()}
@@ -593,8 +595,8 @@ class SiteGroupsTab(NamedListTab):
     kind = "sites"
     noun = "site group"
     hint = ("Where a download comes from. Optional: rules work without any. A site covers its subdomains; "
-            "wildcards are allowed. Link sites (a comics blog, a forum) hand out files from hosters, so they "
-            "are caught through the page you clicked on, not the file's own address.")
+            "wildcards are allowed. A comics blog or a forum often links to files on other sites. Accipio knows "
+            "such a download by the page you clicked on, not by the file's own address.")
 
     def build_form(self):
         self.sites = QLineEdit()

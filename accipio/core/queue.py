@@ -315,7 +315,7 @@ class Queue:
         if os.path.isabs(folder):
             return False
         self.store.update(row_id, state=ERROR, error=f"The folder {folder!r} is not a full path (such as "
-                                                     "D:\\Downloads). Set the Default folder in Rules > Folders.")
+                                                     "D:\\Downloads). Set the Default folder in Rules > Places.")
         return True
 
     @staticmethod
@@ -497,8 +497,10 @@ class Queue:
                 self._start(new, folder=folder)
 
     def _free(self, folder: str, filename: str, row_id: int) -> str:
-        """A name nothing has: not a file on disk, and not another unfinished download into the same folder."""
-        taken = {os.path.normcase(r.path) for r in self.store.rows((ACTIVE, PAUSED)) if r.id != row_id and r.path}
+        """A name nothing has: not a file on disk, and not another unfinished download into the same folder. A failed video counts
+        too: its parts are found by its name, so a new download of that name would lose its parts with the failed row."""
+        taken = {os.path.normcase(r.path) for r in self.store.rows((ACTIVE, PAUSED, ERROR))
+                 if r.id != row_id and r.path and (r.state != ERROR or r.source == "video")}
         return rules.free_name(folder, filename, lambda p: self.exists(p) or os.path.normcase(p) in taken)
 
     # ---- the timer -------------------------------------------------------------------------------------------
@@ -980,13 +982,17 @@ class Queue:
                 if os.path.isfile(leftover):
                     os.remove(leftover)
 
-    @staticmethod
-    def _drop_video_parts(row: Row) -> None:
+    def _drop_video_parts(self, row: Row) -> None:
         """What yt-dlp leaves of an unfinished video "Title.mp4" (card 127): Title.mp4.part (and its -Frag pieces),
         .ytdl, a stream already finished before the merge (Title.f137.mp4, Title.f137.mp4.part) and the merge's
         Title.temp.mp4. After a restart the engine no longer knows these names, so they are found by pattern. The
-        row's own name (a finished file) is never touched."""
+        row's own name (a finished file) is never touched, and nothing goes while another unfinished video has the same
+        name apart from its ending: the parts can be that one's."""
         if not row.folder or not row.filename:
+            return
+        mine = os.path.normcase(os.path.splitext(row.path)[0])
+        if any(r.id != row.id and r.source == "video" and r.filename and os.path.normcase(os.path.splitext(r.path)[0]) == mine
+               for r in self.store.rows((ACTIVE, PAUSED))):
             return
         stem = os.path.splitext(row.filename)[0]
         stream = r"f(?:\d[\w-]*|(?:hls|dash|http)-[\w-]+)"            # yt-dlp's format ids: f137, f251-drc, fhls-720

@@ -1,117 +1,88 @@
 # Accipio
 
-A download manager that puts each file where you want it.
+Accipio is a download manager for Windows. It puts each file in the folder that you want, by rules that you make. A browser extension sends the downloads that you click to Accipio.
 
-Accipio ("I receive") sends every download through an ordered list of rules you set up yourself:
-by domain, file type, name, size, time of day, or the channel a video comes from. Folders can rotate
-by date, and missing folders are created on the fly. Direct downloads run on aria2, video sites on
-yt-dlp, and a browser extension (Chrome, Edge, Firefox, Opera, Opera GX, Brave, Vivaldi) hands your clicked downloads straight to the app.
+## Download
 
-## Install (Windows)
+Get the newest version from the [release page](https://github.com/Erlbon/accipio/releases/latest).
 
-1. Download `Accipio-<build>-windows-x64-setup.exe` from [Releases](https://github.com/Erlbon/accipio/releases)
-   and run it. It installs for your user only (`%LOCALAPPDATA%\Programs\Accipio`, no admin rights), points
-   your browsers at Accipio, and can also start Accipio when you sign in and install ffmpeg (below).
-2. Load the extension, once. The installer's last page offers a help page with the steps; Accipio shows a bar
-   with the same steps (**Connect your browser…**, also under **Tools > Connect Browser**) until it is done: open
-   `chrome://extensions` (the same address works in Edge, Opera, Opera GX, Brave and Vivaldi), switch on **Developer mode**, choose **Load unpacked** and pick the
-   `_internal\extension` folder in the Accipio folder. Clicked downloads now go to Accipio; the extension's
-   toolbar button switches that off and on. **Firefox** takes one file instead, signed by Mozilla: on its Add-ons
-   page (Ctrl+Shift+A), click the cogwheel, choose **Install Add-on From File** and pick
-   `_internal\extension-firefox\accipio-firefox.xpi` in the Accipio folder; do that again after an Accipio update.
-3. Set up where things go under **Tools > Rules**, in five tabs, in this order:
-   - **Folders**: first **Default**, where everything goes unless a rule picks another folder; point it at a
-     folder of your choice. Then your own named places, written under Default (`Comics` = `%default%\Comics`) or
-     as a full path (`D:\Comics\_Inbox\{yyyy}-{MM}`). Rules pick a folder by name, so moving one here moves every
-     rule that uses it. A new setup has only Default and no rules.
-   - **File Groups**: what a download is (extensions such as `cbz, cbr`, or names such as `*invoice*`).
-   - **Site Groups** (optional): where it comes from. A site matches the page you clicked the link on, or the
-     file's own address, so a link site such as a comics blog is caught even when its files sit on hosters.
-   - **Rules**: each one a sentence. *If downloaded from* site groups (none = anywhere), *files that are* file
-     groups (none = any file; several allowed) *go to* a folder. Rarer conditions (name, size, time of day,
-     source, video channel) are under **More conditions**. Last comes an optional renamer: lines of "if the name
-     contains *this regular expression*, rename to *that*"; the first line that fits renames the file, and with
-     none the name is kept. Rules are tried from the top and **the first rule that fits wins**.
-   - **Archives** (trial): the switch for looking inside zips and tars, what happens to an archive once its
-     files are out, and which rules already say what to do with one.
+| File | What it is |
+| --- | --- |
+| `Accipio-<build>-windows-x64-setup.exe` | The installer. It installs Accipio for you alone and needs no administrator. |
+| `Accipio-<build>-windows-x64.zip` | The same program without an installer. Unzip it, keep the whole folder, and start `Accipio.exe`. |
 
-   A whole series can be pasted as one link: `https://x.org/saga-[001-150].cbz`, `page[1-20:2].jpg`,
-   `[a-z].pdf` or `{intro,main}.mp3`. It opens in the Add box as one folded row, with every link checked first.
+Accipio is not signed, so Windows can show a "Windows protected your PC" message. Press **More info**, then **Run anyway**.
 
-   **Archives (trial, off until switched on under Rules > 5 · Archives):** a finished `.zip` or `.tar` shows what is
-   inside and offers **Unpack as a folder in** a folder of your choice, **Sort them** by your rules, or **Keep packed**,
-   with a suggestion and a preview of where each file goes. Tick "Do this every time" to make it a rule; Undo takes
-   an unpack back. Files that are zips underneath (`.cbz`, `.epub`, `.docx`) are never opened.
+## What it can do
 
-   Every download shows which rule placed it (hover it, or **Downloads > Why Here?**). **Export…** and
-   **Import…** in the same window move your rules, folders and groups to another PC.
+- **Rules:** choose the folder by site, file type, name, size, time of day or video channel.
+- **Folders by date:** a place such as `D:\Comics\{yyyy}-{MM}` changes with the month. Accipio makes missing folders.
+- **New names:** a rule can also rename the file.
+- **Browser:** works with Chrome, Edge, Firefox, Opera, Opera GX, Brave and Vivaldi.
+- **Video sites:** downloads from YouTube and many other sites, with or without the picture.
+- **Playlists:** asks before it downloads a whole playlist.
+- **Series:** takes many files as one link, such as `https://x.org/saga-[001-150].cbz`.
+- **Archives (trial):** looks inside `.zip` and `.tar` files, and unpacks them where you want. This is off until you switch it on.
+- **Torrents:** passes magnet links and `.torrent` files on to your torrent program. Accipio does not download torrents itself. This is off until you switch it on.
+- **Another PC:** can send a download to Accipio on another PC of yours.
 
-To update, run the newer installer: it closes Accipio, replaces the program and keeps your rules, settings and
-downloads (they live in `%APPDATA%\Accipio`). Uninstall from Windows' Settings > Apps; it asks whether to delete
-those too.
+Accipio cannot yet run a command when a download finishes, or start downloads at a set time.
 
-**Without installing:** `Accipio-<build>-windows-x64.zip` holds the same program. Unzip it anywhere, keep the whole
-folder (`Accipio.exe` needs `_internal` beside it), start `Accipio.exe` and load the extension as above. If you move
-that folder later, start `Accipio.exe` once from the new place so the browser link follows.
+## What you need
 
-If Free Download Manager, Internet Download Manager or another download manager has a browser extension, switch
-that extension off (or Accipio's): both try to take the same downloads.
+- Windows 10 or 11, 64-bit.
+- One of the browsers above, for the downloads that you click. Firefox must be version 140 or newer.
+- For video in full quality: the free program ffmpeg. The installer can get it for you. See [Video sites](https://github.com/Erlbon/accipio/blob/main/docs/video-sites.md).
 
-### ffmpeg (for video sites)
+## Before you start
 
-YouTube and most big video sites send picture and sound separately; ffmpeg joins them. Accipio does not
-bundle it, but the installer offers to fetch it with winget when none is found. Without ffmpeg you get the best single file the site offers (often lower quality), and "Audio
-only" keeps the site's own sound format instead of mp3. To get full quality, install ffmpeg once, for
-example with `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` in a folder named `ffmpeg` next to
-`Accipio.exe`. Accipio also finds it on PATH and in the usual install folders. **Settings > ffmpeg** shows which one
-it uses, installs it with winget when none is found (**Install ffmpeg**), and lets you pick your own `ffmpeg.exe`
-(**Browse…**; **Find automatically** goes back to searching).
+> [!WARNING]
+> Know which actions delete or move files. You cannot undo them in Accipio.
+>
+> - **Remove from List** on an unfinished download deletes the part that is already downloaded. Accipio asks first. It never deletes a finished file.
+> - **Undo unpacking** deletes the files that came out of an archive, not to the Recycle Bin. Files that you changed stay.
+> - **The uninstaller** asks if you also want to delete your rules, settings and download list. **Yes** deletes them for good. Your downloaded files stay.
+> - **Files that only the browser can get** are saved by the browser. Accipio then moves them by your rules, unless you switch this off under **Settings > Browser**.
 
-### Playlists
+Accipio does not overwrite a file when a name is taken. The new file gets a number, such as `name (1).zip`.
 
-A playlist is never downloaded without your yes. A video link that comes from a playlist
-(`watch?v=…&list=…`) is just that video, and Accipio asks whether you also want the rest; a YouTube Mix
-(`list=RD…`) is only ever its video. A link to a playlist itself waits until you say **Download all**.
+Read [What happens to your files](https://github.com/Erlbon/accipio/blob/main/docs/your-files.md) for the details.
 
-### Keeping video sites working
+## First steps
 
-Video sites change often. **Tools > Update yt-dlp** fetches the newest yt-dlp without a new Accipio
-release; it is used from the next start.
+1. Run the installer. Leave **Show how to add the browser extension** ticked on its last page.
+2. Follow the steps on the help page that opens. They are also in [Connect your browser](https://github.com/Erlbon/accipio/blob/main/docs/browser.md).
+3. In Accipio, open **Tools > Rules**.
+4. On the **1 · Places** tab, select **Default**. Give it the folder where downloads go. At first this is your Downloads folder.
+5. Press **OK**.
+6. Click a download in your browser. It now shows in Accipio.
 
-## Run from source
+You can also paste a link in the bar at the top, and press **Enter**.
 
-```powershell
-python tools\fetch_engines.py      # aria2, once per clone
-python -m accipio                  # also registers the browser link for Chrome, Edge and Firefox
-```
+The installer can also start Accipio each time you sign in to Windows.
 
-Then load the `extension` folder unpacked as above.
+The **X** of the window hides Accipio, and downloads continue. To stop Accipio, choose **File > Exit** (**Ctrl+Q**).
 
-## Build the exe
+If another download manager has a browser extension, switch that extension off. Otherwise both try to take the same downloads.
 
-Run `build_exe.bat` (Windows). It installs what the build needs, fetches aria2 if it is missing, and makes
-`dist\Accipio\Accipio.exe`: a folder build (about 85 MB), so copy the whole `Accipio` folder. Starting the exe
-points the browser link at it. When Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`) it also
-makes the installer, `dist\Accipio-<build>-windows-x64-setup.exe`, from `installer\accipio.iss`.
+## Read more
 
-## Status
+- [Connect your browser](https://github.com/Erlbon/accipio/blob/main/docs/browser.md): the steps for each browser, and what the extension sees and sends.
+- [Rules](https://github.com/Erlbon/accipio/blob/main/docs/rules.md): places, groups, rules, new names, series and archives.
+- [What happens to your files](https://github.com/Erlbon/accipio/blob/main/docs/your-files.md): taken names, removing, unpacking, updating and uninstalling.
+- [Video sites](https://github.com/Erlbon/accipio/blob/main/docs/video-sites.md): ffmpeg, playlists, and what to do when a site stops working.
+- [Send downloads to another PC](https://github.com/Erlbon/accipio/blob/main/docs/other-accipios.md).
+- [What changed in each build](https://github.com/Erlbon/accipio/blob/main/CHANGELOG.md).
+- For developers: [run it from source, build it and test it](https://github.com/Erlbon/accipio/blob/main/docs/DEVELOPING.md).
 
-Direct downloads, the rules, the window, video sites, the browser link, notifications, progress on the taskbar button and yt-dlp updates work.
-Torrents are passed on to your torrent program, never downloaded by Accipio itself.
-Not yet: running a command when a download finishes (the rules editor hides that field until it does),
-schedules, and a Chrome Web Store listing. See [docs/design.md](docs/design.md) and
-[CHANGELOG.md](CHANGELOG.md).
+## Help and contact
 
-## Licences
+Questions, bugs and ideas: [open an issue](https://github.com/Erlbon/accipio/issues). If you found a security problem, use the [security page](https://github.com/Erlbon/accipio/security) instead.
 
-Accipio's own source code is MIT-licensed (see [LICENSE](LICENSE)). The Windows build also contains
-GPL-3.0 libraries (PyQt6 and redactor_common), so the exe as a whole is distributed under the GPL-3.0; the
-source of everything in it is public. The build includes:
+A debug log helps with a bug report. Switch it on under **Settings > Program**, and repeat the problem. Then choose **Help > Copy Debug Log for a Bug Report**. The log holds the addresses and names of your downloads, so read it before you post it.
 
-- **aria2** 1.37.0 (GPL-2.0), run as a separate program, never linked. Its licence texts are in
-  `_internal\aria2`; source: <https://github.com/aria2/aria2/releases/tag/release-1.37.0>.
-- **PyQt6** (GPL-3.0) and **Qt 6** (LGPL-3.0), <https://www.riverbankcomputing.com/software/pyqt/>.
-- **redactor_common** (GPL-3.0-or-later), <https://github.com/Erlbon/redactor_common>.
-- **yt-dlp** (Unlicense), <https://github.com/yt-dlp/yt-dlp>, and **yt-dlp-ejs** (Unlicense, MIT, ISC).
-- Python 3.15 (PSF licence) and smaller libraries yt-dlp uses: requests (Apache-2.0), urllib3 and brotli
-  (MIT), websockets and pycryptodomex (BSD), certifi (MPL-2.0), mutagen (GPL-2.0-or-later).
+## Licence
+
+Accipio's own source code has the [MIT licence](https://github.com/Erlbon/accipio/blob/main/LICENSE). The Windows build also contains libraries with the GPL-3.0 licence, so the build as a whole is under the GPL-3.0. The source of every part is public.
+
+[CREDITS.md](https://github.com/Erlbon/accipio/blob/main/CREDITS.md) lists every part, its licence and its source.

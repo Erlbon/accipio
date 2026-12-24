@@ -214,18 +214,20 @@ begin
   if CurPageID <> wpFinished then
     exit;
   if IsUpdate then
-    WizardForm.FinishedLabel.Caption := 'Accipio is updated. Your rules, settings and downloads are kept.';
+    WizardForm.FinishedLabel.Caption := 'Accipio is updated. Your rules, settings and download list are kept.';
   if OtherManagers <> '' then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
       OtherManagers + ' is also installed here. If its browser extension is on, switch it off (or Accipio''s) ' +
-      'in the extensions page: both would try to take the same downloads. Nothing of it was changed.';
+      'in the extensions page: both would try to take the same downloads. Setup did not change that program.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
     if MsgBox('Also delete your rules, settings and download list?' + #13#10#13#10 +
-              'Choose No to keep them for a later install (they are in ' + ExpandConstant('{userappdata}\Accipio') + ').',
+              'Yes deletes the whole folder ' + ExpandConstant('{userappdata}\Accipio') + '. You cannot get it back.' + #13#10#13#10 +
+              'No keeps it for a later install.' + #13#10#13#10 +
+              'The files you downloaded stay where they were saved, unless you saved them in that folder.',
               mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       DelTree(ExpandConstant('{userappdata}\Accipio'), True, True, True);
 end;
