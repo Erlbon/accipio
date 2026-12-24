@@ -755,6 +755,18 @@ class MainWindow(QMainWindow):
         folder = self.queue.folder_named(row_id, folder_name) if mode == "folder" else ""
         self._busy_with(row_id, self.run(self.queue.unpack_archive, row_id, mode, folder))
 
+    def _ask_undo_unpack(self, rows: List[Row]) -> None:
+        """Undo from the right-click menu: with a question, because the box that says what it does is not on the screen there."""
+        gone = sum(1 for r in rows if not os.path.isfile(r.path))
+        text = ("Delete the files that came out of " + ("this archive" if len(rows) == 1 else f"these {len(rows)} archives")
+                + "? They are deleted at once, not to the Recycle Bin. A file you changed is kept.")
+        if gone:
+            text += ("\n\n" + ("The archive is" if len(rows) == 1 else f"{gone} of the archives " + ("is" if gone == 1 else "are"))
+                     + " no longer in its folder. First check that it is in the Recycle Bin, or you lose the files.")
+        if QMessageBox.question(self, "Undo unpacking", text) == QMessageBox.StandardButton.Yes:
+            for row in rows:
+                self._undo_unpack(row.id)
+
     def _undo_unpack(self, row_id: int) -> None:
         self.archive_box.clear()
 
@@ -963,7 +975,7 @@ class MainWindow(QMainWindow):
         unpacked = [r for r in rows if r.unpack.get("state") == "done"]
         if unpacked:
             menu.addSeparator()
-            menu.addAction("Undo unpacking", lambda: [self._undo_unpack(r.id) for r in unpacked])
+            menu.addAction("Undo unpacking", lambda: self._ask_undo_unpack(unpacked))
         menu.exec(self.table.viewport().mapToGlobal(point))
 
     @staticmethod

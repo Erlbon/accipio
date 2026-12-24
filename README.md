@@ -40,7 +40,7 @@ Accipio cannot yet run a command when a download finishes, or start downloads at
 > Know which actions delete or move files. You cannot undo them in Accipio.
 >
 > - **Remove from List** on an unfinished download deletes the part that is already downloaded. Accipio asks first. It never deletes a finished file.
-> - **Undo unpacking** deletes the files that came out of an archive, without a question. Files that you changed stay.
+> - **Undo unpacking** deletes the files that came out of an archive, not to the Recycle Bin. Files that you changed stay.
 > - **The uninstaller** asks if you also want to delete your rules, settings and download list. **Yes** deletes them for good. Your downloaded files stay.
 > - **Files that only the browser can get** are saved by the browser. Accipio then moves them by your rules, unless you switch this off under **Settings > Browser**.
 

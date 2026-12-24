@@ -1616,3 +1616,21 @@ def test_a_rule_can_say_what_happens_to_archives(world):
     assert not form.archives.isHidden() and form.archives.currentData() == "sort"
     form.archives.setCurrentIndex(form.archives.findData("folder"))
     assert form.rule().unpack == "folder"
+
+
+def test_undo_unpacking_from_the_menu_asks_first(world, monkeypatch):
+    win, engine, prober, base = world
+    win.queue.unpack_on = True
+    win.services._holder["rules"].insert(0, rules.remembered_rule("Archives", "", "sort", "Archives"))
+    row = archive_arrives(win, engine, prober, "https://a.org/pack.zip", {"Saga 001.cbz": b"PK"})
+    unpacked, asked = os.path.join(base, "Comics", "Saga 001.cbz"), []
+    answer = QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "question", lambda _parent, _title, text, *a: asked.append(text) or answer)
+    win._ask_undo_unpack([row])
+    win.flush()
+    assert os.path.exists(unpacked) and "not to the Recycle Bin" in asked[0] and "no longer" not in asked[0]
+    os.remove(row.path)
+    answer = QMessageBox.StandardButton.Yes
+    win._ask_undo_unpack([win.queue.store.get(row.id)])
+    win.flush()
+    assert not os.path.exists(unpacked) and "no longer in its folder" in asked[1]

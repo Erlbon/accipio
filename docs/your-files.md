@@ -24,7 +24,7 @@ This part is a trial, and it is off until you switch it on. See [Archives](rules
 - After unpacking, Accipio keeps the archive or moves it to the Recycle Bin. You choose this under **Rules > 5 · Archives**. At first Accipio keeps it.
 
 > [!WARNING]
-> Move the files that you want to keep before you use **Undo unpacking**. It deletes the unpacked files at once, not to the Recycle Bin, and it does not ask. A file that you changed stays. If the archive went to the Recycle Bin, restore it from there to unpack it again.
+> Move the files that you want to keep before you use **Undo unpacking**. It deletes the unpacked files at once, not to the Recycle Bin. The right-click menu asks first, but the **Undo** button does not. A file that you changed stays. If the archive went to the Recycle Bin, restore it from there to unpack it again.
 
 ## When you update Accipio
 

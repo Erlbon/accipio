@@ -6,11 +6,13 @@ Build numbers have the form `YYYY-MM-DD#NN`, as in the Redactor apps. Each new b
 
 - **The uninstaller says what it deletes.** "Yes" deletes the whole folder `%APPDATA%\Accipio` with your rules, settings and download list, and you cannot get it back. Files you downloaded stay, unless you saved them in that folder. Before, the question did not say this.
 - **After an update, the installer says "download list".** It said "downloads", which could mean the files.
+- **A failed video that you add again keeps its parts.** Both downloads got the same file name, so removing the failed one deleted the parts of the new one. The new download now gets a name of its own.
+- **Undo unpacking in the right-click menu** now asks first, and says when the archive is no longer in its folder.
 - **Undo for an unpacked archive** now says what it does: it deletes the unpacked files at once, not to the Recycle Bin, and keeps a file you changed.
 - **Import… in the Rules window** says that **Replace mine** deletes all your rules, folders and groups, and that the file decides where your downloads go.
 - **Reset to built-in…** under File Groups says that your changes to the built-in groups are lost.
 - An error named a tab that does not exist ("Rules > Folders"). It now says "Rules > Places". Two other texts in the Rules window are simpler.
-- **The README is shorter,** and the longer text has its own pages in `docs/`. The program itself works as before.
+- **The README is shorter,** and the longer text has its own pages in `docs/`.
 
 ## 2026-11-28#09 -- The extension stays out of private windows, and "Download with Chrome instead" runs out
 

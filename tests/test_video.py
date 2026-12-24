@@ -534,3 +534,35 @@ def test_preview_knows_videos_and_playlists(world):
     shown = q.preview("https://www.youtube.com/playlist?list=P")
     assert (shown.kind, shown.count, shown.filename) == ("playlist", 2, "Playlist: 2 videos")
     assert q.rows() == [] and videos.jobs == {}
+
+
+def test_a_failed_video_added_again_never_costs_the_new_download_its_parts(world):
+    q, direct, videos, prober, vprober, base, _ = world
+    url = "https://www.youtube.com/watch?v=1"
+    vprober.answers[url] = VideoProbe(url, "Talk", "mp4")
+    first = q.store.get(q.add(url))
+    q.store.update(first.id, state=ERROR, error="the site stopped")
+    second = q.store.get(q.add(url))
+    assert second.id != first.id and second.filename == "Talk (1).mp4"
+    os.makedirs(second.folder, exist_ok=True)
+    old, new = (os.path.join(first.folder, name) for name in ("Talk.mp4.part", "Talk (1).mp4.part"))
+    for path in (old, new):
+        open(path, "wb").close()
+    q.remove(first.id)
+    assert not os.path.exists(old) and os.path.exists(new)
+
+
+def test_the_parts_stay_while_another_video_has_the_same_name(world):
+    q, direct, videos, prober, vprober, base, _ = world                 # two rows of one name: from a list made before this rule
+    for n in (1, 2):
+        vprober.answers[f"https://www.youtube.com/watch?v={n}"] = VideoProbe("u", f"Talk {n}", "mp4")
+    first, second = (q.store.get(q.add(f"https://www.youtube.com/watch?v={n}")) for n in (1, 2))
+    q.store.update(first.id, state=ERROR, filename="Talk.mp4")
+    q.store.update(second.id, filename="Talk.mkv")
+    os.makedirs(first.folder, exist_ok=True)
+    part = os.path.join(first.folder, "Talk.f137.mp4.part")
+    open(part, "wb").close()
+    q.remove(first.id)
+    assert os.path.exists(part)
+    q.remove(second.id)
+    assert not os.path.exists(part)
